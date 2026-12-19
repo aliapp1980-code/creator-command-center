@@ -185,3 +185,4 @@ body.t-simple{background:var(--bg)}
 .t-simple .card,.t-simple .card.s-kpi{background:#fff}
 .t-simple .badge-gold{background:#F3E6C4;color:#6B4C00;border-color:#D9C07A}
 .t-simple .empty{color:var(--muted)}
+.t-simple .card .row[style*="gap:18px"]{justify-content:flex-start}.t-simple .card .row[style*="gap:18px"]>div:last-child{flex:0 1 220px !important}
