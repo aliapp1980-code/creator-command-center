@@ -1,9 +1,9 @@
 /* کش سادهٔ پوسته — فقط فایل‌های خود برنامه؛ هیچ درخواست API کش نمی‌شود */
-const CACHE = "ccc-shell-v3";
+const CACHE = "ccc-shell-v4";
 const SHELL = [
   "./", "./index.html", "./manifest.webmanifest", "./assets/app.css",
   "./assets/js/data.js", "./assets/js/engine.js", "./assets/js/api.js", "./assets/js/charts.js",
-  "./assets/js/prompts.js", "./assets/js/ui.js", "./assets/js/simple.js", "./assets/js/main.js",
+  "./assets/js/prompts.js", "./assets/js/ai.js", "./assets/js/plan.js", "./assets/js/ui.js", "./assets/js/simple.js", "./assets/js/main.js",
   "./assets/fonts/Vazirmatn-Regular.woff2", "./assets/fonts/Vazirmatn-Medium.woff2",
   "./assets/fonts/Vazirmatn-Bold.woff2", "./assets/icon.svg",
 ];

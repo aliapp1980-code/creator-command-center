@@ -119,12 +119,82 @@
       '<div class="card" style="margin-top:14px"><div class="row"><button class="btn" data-action="export-json">خروجی JSON (بدون کلید)</button><button class="btn btn-ghost" data-action="reset-data">پاک‌کردن داده‌های محلی</button></div></div>';
   }
 
+
+  /* ---------- ایدهٔ وایرال هم‌نیچ ---------- */
+  function viralPanel(state, ch) {
+    const P = CCC.plan, tr = (state.trends || {})[ch.id], noKey = !state.api.dataApiKey, hasAi = !!state.api.aiKey;
+    let h = '<section class="card s-viral" style="margin-bottom:16px"><h3>پیشنهاد ترندترین و وایرال‌ترین (' + esc(ch.brand.split(" — ")[0]) + ')</h3>' +
+      '<p class="hint">با زدن دکمه، ویدیوهای ۱۴ روز اخیر هم‌نیچ از یوتیوب خوانده می‌شود، براساس بازدید روزانه و نسبت به مشترکان کانال سازنده رتبه می‌گیرد و برای کانال تو شخصی‌سازی می‌شود. هزینه ≈ ۱۰۳ واحد سهمیه.</p>' +
+      '<div class="row" style="gap:8px;margin-top:8px"><input id="viralQ" dir="ltr" style="flex:1;min-width:200px" value="' + esc(niceQuery(state, ch)) + '" aria-label="عبارت نیچ" data-change="set-niche" data-ch="' + ch.id + '">' +
+      '<button class="btn btn-gold" data-action="viral-run" data-val="' + ch.id + '"' + (noKey ? " disabled" : "") + ">پیشنهاد وایرال امروز</button>" +
+      '<button class="btn" data-action="viral-prompt" data-val="' + ch.id + '">کپی پرامپت برای هوش مصنوعی</button>' +
+      '<button class="btn" data-action="viral-ai" data-val="' + ch.id + '"' + (hasAi && tr && tr.items.length ? "" : " disabled") + ">شخصی‌سازی با Gemini</button></div>" +
+      (noKey ? '<p class="hint">ابتدا کلید API را در <a href="#settings">تنظیمات</a> وارد کن.</p>' : "") +
+      '<p class="small" id="viralStatus" role="status" style="margin-top:8px">' + esc(state.api.lastStatus || "") + "</p>";
+    if (!tr || !tr.items.length) return h + '<div class="empty">هنوز ترندی خوانده نشده است.</div></section>';
+    h += '<p class="hint">آخرین خواندن: ' + esc(E.dateFa(tr.at)) + " · عبارت: " + esc(tr.q) + ' · داده واقعی از یوتیوب؛ پیشنهادها قاعده‌محورند و نتیجه را تضمین نمی‌کنند.</p><div class="stack" style="gap:12px">';
+    h += tr.items.slice(0, 6).map((it, i) => {
+      const x = P.personalize(state, ch, it);
+      return '<div class="card s-item"><div class="row" style="justify-content:space-between"><b>' + (i + 1) + ". " + esc(x.draftTitle) + '</b><span class="badge badge-gold">' + (x.format === "short" ? "شورتس" : "بلند") + (x.length ? " · " + esc(x.length) : "") + "</span></div>" +
+        '<p class="small muted" style="margin-top:4px">الگوی ترند: ' + esc(x.pattern) + " — از «<a href=\"" + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.basedOn) + "</a>» (" + esc(x.channel) + ")</p>" +
+        '<p class="small"><b>چرا ترند است:</b> ' + esc(x.why) + "</p><p class=\"small\"><b>قلاب:</b> " + esc(x.hook) + "</p><p class=\"small\"><b>تامبنیل:</b> " + esc(x.thumb) + '</p><p class="small muted"><b>ریسک:</b> ' + esc(x.risk) + '</p>' +
+        '<button class="btn btn-sm" data-action="viral-task" data-val="' + ch.id + ":" + i + '">افزودن به تقویم (ایده)</button></div>';
+    }).join("") + "</div>";
+    if (tr.ai && tr.ai.ideas) h += '<h4 style="margin:14px 0 6px">شخصی‌سازی Gemini (' + esc(E.dateFa(tr.ai.at)) + ')</h4><div class="stack" style="gap:10px">' + tr.ai.ideas.map((x) => '<div class="card s-item"><b>' + esc(x.title) + '</b> <span class="badge badge-demo">' + esc(x.format) + '</span><p class="small muted">' + esc(x.basedOn || "") + " — " + esc(x.pattern || "") + '</p><p class="small"><b>قلاب:</b> ' + esc(x.hook || "") + '</p><p class="small">' + esc(x.why || "") + '</p><p class="small muted">' + esc(x.risk || "") + "</p></div>").join("") + "</div>";
+    return h + "</section>";
+  }
+  function viralView(state, ui) {
+    const ch = pickCh(state, ui);
+    return '<h2 class="s-title">ایدهٔ وایرال</h2>' + pills(state, ch) + banner(ch) + viralPanel(state, ch);
+  }
+
+  /* ---------- برنامهٔ ۳۰ روزه ---------- */
+  function goalOf(state, ch) { return Object.assign({ subs: 100, viewsPct: 30 }, (state.api.planGoal || {})[ch.id] || {}); }
+  function planMd(pl, ch) {
+    let t = "# برنامهٔ ۳۰ روزهٔ " + ch.brand + "\n\nهدف: " + pl.goal.subs + " مشترک جدید + " + pl.goal.viewsPct + "٪ رشد بازدید. اطمینان: " + pl.conf + (pl.demo ? " (داده نمایشی)" : "") + "\n\n";
+    t += "- تعداد در هفته: " + pl.perWeek + " (بلند " + pl.nLong + ")\n- روزها: " + pl.days.join("، ") + "\n- ساعت: " + pl.hourInfo.text + "\n\n";
+    pl.weeks.forEach((w) => { t += "## هفتهٔ " + w.n + ": " + w.title + "\n" + w.todo.map((x) => "- [ ] " + x).join("\n") + "\n\n"; pl.slots.filter((s) => s.week === w.n).forEach((s) => { t += "- " + s.date + " " + s.dayFa + " " + s.time + " | " + (s.format === "long" ? "بلند" : "شورتس") + " | " + s.idea + " (" + s.src + ")\n"; }); t += "\n"; });
+    t += "## نقاط بازبینی\n" + pl.checkpoints.map((x) => "- " + x).join("\n") + "\n\n## چشم‌انداز\n" + pl.outlook.map((x) => "- " + x).join("\n") + "\n";
+    return t;
+  }
+  function monthlyView(state, ui) {
+    const ch = pickCh(state, ui), g = goalOf(state, ch), pl = CCC.plan.monthly(state, ch, g), ai = (state.plans || {})[ch.id];
+    if (pl.n < 5) return '<h2 class="s-title">برنامهٔ ۳۰ روزه</h2>' + pills(state, ch) + banner(ch) + '<div class="s-note warn"><b>داده کافی نیست:</b> برای برنامهٔ قابل‌اتکا حداقل ۵ ویدیوی دارای آمار لازم است (الان ' + pl.n + "). کلید API را وصل و همگام‌سازی کن.</div>";
+    const byDay = {}; pl.slots.forEach((s) => { byDay[s.dayFa] = (byDay[s.dayFa] || 0) + 1; });
+    const order = ["شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه"];
+    const nl = pl.slots.filter((s) => s.format === "long").length, ns = pl.slots.length - nl;
+    let h = '<h2 class="s-title">برنامهٔ ۳۰ روزه</h2>' + pills(state, ch) + banner(ch) +
+      (ch.locked ? '<div class="s-note">کانال قفل است: برنامه فقط پیشنهاد است و هیچ اقدام اجرایی انجام نمی‌شود.</div>' : "") +
+      '<div class="card"><h3>هدف این ماه</h3><div class="row" style="gap:12px;margin-top:8px"><div><label class="f" for="gSubs">مشترک جدید</label><input id="gSubs" type="number" min="1" value="' + g.subs + '" data-change="plan-subs" data-ch="' + ch.id + '"></div>' +
+      '<div><label class="f" for="gViews">رشد بازدید (٪)</label><input id="gViews" type="number" min="0" value="' + g.viewsPct + '" data-change="plan-views" data-ch="' + ch.id + '"></div>' +
+      '<div><label class="f" for="gTz">اختلاف ساعت مخاطب با UTC</label><input id="gTz" type="number" step="0.5" placeholder="' + (pl.tz.tz == null ? "نامعلوم" : pl.tz.tz) + '" value="' + (state.profile.audienceTz == null ? "" : state.profile.audienceTz) + '" data-change="plan-tz"></div></div>' +
+      '<p class="hint">منطقه زمانی: ' + esc(pl.tz.src) + ". اطمینان برنامه: " + esc(pl.conf) + ". ساعت‌ها فرضیهٔ آزمایشی‌اند، نه حقیقت.</p></div>" +
+      '<div class="grid g3" style="margin-top:14px">' + kpi("انتشار در هفته", E.fmt(pl.perWeek), "ظرفیت: " + (state.profile.capacityPerWeek || "؟")) + kpi("روزهای انتشار", esc(pl.days.join("، ")), pl.useOwnDays ? "از دادهٔ خودت + پیش‌فرض" : "پیش‌فرض آزمایشی") + kpi("ترکیب", nl + " بلند + " + ns + " شورتس", esc(pl.mixWhy)) + "</div>" +
+      '<div class="s-note" style="margin-top:14px"><b>ساعت:</b> ' + esc(pl.hourInfo.text) + " (اطمینان " + esc(pl.hourInfo.conf) + ")</div>" +
+      '<div class="grid g2"><div class="card"><h3>تعداد انتشار در هر روز هفته</h3><div style="margin-top:8px">' + C.bars(order.map((d) => byDay[d] || 0), order.map((d) => d.slice(0, 3)), { h: 150, unit: "ویدیو" }) + '</div></div><div class="card"><h3>ترکیب فرمت</h3><div style="margin-top:8px">' + C.donut([{ label: "بلند", value: nl, color: "#4F8FD9" }, { label: "شورتس", value: ns, color: "#C6A15B" }], { size: 140, thick: 22 }) + "</div></div></div>" +
+      '<div class="card" style="margin-top:14px"><h3>ریاضی هدف</h3><p class="hint">برای ' + pl.goal.subs + " مشترک جدید چند بازدید لازم است؟ " + (pl.math.assumed ? "نرخ تبدیل بازدید به مشترک فرض است (آزمایش‌نشده)؛ با اتصال Google نرخ واقعی خودت جایگزین می‌شود." : "از نرخ واقعی ۲۸ روز اخیر خودت.") + '</p><div style="margin-top:8px">' +
+      C.hbars(pl.math.convs.map((x) => ({ label: x.k + " (" + (x.conv * 100).toFixed(2) + "٪)", value: x.needViews, display: E.fmt(x.needViews) })).concat(pl.math.expectedViews != null ? [{ label: "بازدید مورد انتظار با این برنامه", value: pl.math.expectedViews, display: E.fmt(pl.math.expectedViews) }] : [])) + "</div>" +
+      '<p class="small muted" style="margin-top:6px">' + (pl.math.expectedViews != null ? "بازدید مورد انتظار = میانهٔ بازدید × تعداد انتشار؛ تقریب است." : "") + (pl.math.targetViews ? " هدف بازدید ۳۰ روز: " + E.fmt(pl.math.targetViews) + " (پایه " + E.fmt(pl.math.base30) + ")." : " پایهٔ بازدید ۳۰ روز در دسترس نیست.") + "</p></div>";
+    pl.weeks.forEach((w) => {
+      h += '<div class="card" style="margin-top:14px"><h3>هفتهٔ ' + w.n + ": " + esc(w.title) + '</h3><ul class="small" style="padding-inline-start:18px">' + w.todo.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>" +
+        '<div class="stack" style="gap:8px;margin-top:8px">' + (pl.slots.filter((s) => s.week === w.n).map((s) => '<div class="s-slot"><b>' + esc(s.dayFa) + " <bdi dir=\"ltr\">" + esc(s.date) + "</bdi></b> · " + esc(s.time) + ' · <span class="badge ' + (s.format === "long" ? "badge-gold" : "badge-demo") + '">' + (s.format === "long" ? "بلند" : "شورتس") + '</span><div class="small">' + esc(s.idea) + '</div><div class="small muted">منبع ایده: ' + esc(s.src) + " · " + esc(s.goalNote) + "</div></div>").join("") || '<div class="empty">انتشاری نیست</div>') + "</div></div>";
+    });
+    h += '<div class="grid g2" style="margin-top:14px"><div class="card"><h3>نقاط بازبینی</h3><ul class="small" style="padding-inline-start:18px">' + pl.checkpoints.map((x) => "<li>" + esc(x) + "</li>").join("") + '</ul></div><div class="card"><h3>نگاه به آینده</h3><ul class="small" style="padding-inline-start:18px">' + pl.outlook.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul></div></div>" +
+      '<div class="card" style="margin-top:14px"><h3>پشتوانهٔ فرض‌ها</h3><ul class="small" style="padding-inline-start:18px">' + pl.evidence.map((e) => '<li><a href="' + esc(e.u) + '" target="_blank" rel="noopener">' + esc(e.t) + "</a></li>").join("") + '</ul><p class="hint">این منابع آماری عمومی‌اند و روی کانال تو تضمین نیستند.</p></div>' +
+      '<div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-gold" data-action="plan-tasks" data-val="' + ch.id + '">افزودن همهٔ انتشارها به تقویم (ایده)</button><button class="btn" data-action="plan-research" data-val="' + ch.id + '">به‌روزرسانی ترند و رقبا از یوتیوب</button><button class="btn" data-action="plan-copy" data-val="' + ch.id + '">کپی برنامه (MD)</button><button class="btn" data-action="plan-prompt" data-val="' + ch.id + '">کپی پرامپت برای هوش مصنوعی</button><button class="btn" data-action="plan-ai" data-val="' + ch.id + '"' + (state.api.aiKey ? "" : " disabled") + ">بازنگری با Gemini</button></div>" +
+      '<p class="small" id="viralStatus" role="status" style="margin-top:8px">' + esc(state.api.lastStatus || "") + "</p>" +
+      (ai && ai.text ? '<div class="card" style="margin-top:14px"><h3>بازنگری Gemini (' + esc(E.dateFa(ai.at)) + ')</h3><pre class="s-pre">' + esc(ai.text) + "</pre></div>" : "");
+    return h;
+  }
+
   function render(state, route, ui) {
     window.__cccState = state;
+    if (route === "viral") return viralView(state, ui);
+    if (route === "monthly") return monthlyView(state, ui);
     if (route === "growth") return planView(state, ui);
     if (route === "competitors") return compView(state, ui);
     if (route === "settings") return settingsView(state);
     return home(state, ui);
   }
-  CCC.simple = { render, plan, QUERY, niceQuery };
+  CCC.simple = { render, plan, QUERY, niceQuery, viralPanel, planMd, goalOf };
 })(window);

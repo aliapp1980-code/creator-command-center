@@ -237,6 +237,7 @@
       '<div class="divider"></div><h4 class="small muted">چطور شاهد بسازم؟</h4><ul class="hint" style="padding-inline-start:18px;margin-top:6px">' +
       "<li>در استودیو: Research → «آنچه بینندگانت در کانال‌های دیگر دیدند» و آوتلایرها.</li><li>جست‌وجوی یوتیوب + دادهٔ عمومی ویدیوها (بازدید/تاریخ) با API.</li><li>Google Trends فقط برای مقایسهٔ نسبی عبارت‌ها؛ عدد مطلق بازدید نیست.</li><li>هر شاهد را با تاریخ ثبت کن تا بعداً قابل بازبینی باشد.</li></ul></div></div>" +
 
+      (function () { const c = state.channels.find((x) => x.id === chId); return c && CCC.simple ? (ui.sch = chId, CCC.simple.viralPanel(state, c)) : ""; })() +
       (ui.pkgText ? '<section class="card" style="margin-bottom:16px"><div class="spread" style="margin-bottom:8px"><h3>پکیج تولید — فقط پیشنهاد متنی</h3><div class="row"><button class="btn btn-sm" data-action="copy-pkg">کپی پکیج</button><button class="btn btn-sm btn-ghost" data-action="download-pkg">دانلود MD</button></div></div>' +
         '<textarea readonly spellcheck="false" style="min-height:320px">' + esc(ui.pkgText) + "</textarea>" +
         '<p class="hint" style="margin-top:8px">این پکیج از موضوع و شاهد همین ایده ساخته شده؛ هیچ عدد بازدید وعده داده نشده است.</p></section>' : "") +
@@ -529,7 +530,10 @@
       '<p class="hint">با OAuth Client ID خودت (بدون سرور و بدون secret) بازدید ۲۸ روز، ساعت پخش، مشترک خالص و نمودار ۹۰ روزه خوانده می‌شود. توکن یک ساعت اعتبار دارد و فقط در همین مرورگر می‌ماند. CTR/Impressions همچنان فقط CSV است.</p>' +
       '<div class="grid g2" style="margin-top:8px"><div><label class="f" for="clientId">OAuth Client ID</label><input id="clientId" dir="ltr" placeholder="123-abc.apps.googleusercontent.com" value="' + esc(a.clientId || "") + '" data-change="set-clientid"></div>' +
       '<div style="align-self:end" class="row"><button class="btn" data-action="connect-google">اتصال Google و خواندن آمار</button><button class="btn btn-ghost" data-action="clear-keys">پاک‌کردن کلید و توکن</button></div></div>' +
-      '<p class="hint" style="margin-top:6px">' + (a.oauth && a.oauth.exp > Date.now() ? "توکن فعال است." : "توکن فعال نیست.") + "</p>" +
+      '<p class="hint" style="margin-top:6px">' + (a.oauth && a.oauth.exp > Date.now() ? "توکن فعال است (تا " + E.dateFa(new Date(a.oauth.exp).toISOString()) + ")؛ کلیدها و Client ID بین بستن و باز کردن برنامه ذخیره می‌مانند. توکن Google در مرورگر حداکثر ۱ ساعت اعتبار دارد و با باز کردن برنامه خودکار تمدید می‌شود؛ اگر Google اجازه ندهد دکمهٔ «اتصال» را بزن." : "توکن فعال نیست.") + "</p>" +
+      '<div class="divider"></div><h3 style="margin-bottom:6px">گام ۴ (اختیاری): هوش مصنوعی Gemini برای شخصی‌سازی</h3><p class="hint">کلید از Google AI Studio؛ فقط در همین مرورگر می‌ماند. بدون کلید، دکمهٔ «کپی پرامپت» را در هر هوش مصنوعی دلخواه استفاده کن.</p>' +
+      '<div class="grid g2" style="margin-top:8px"><div><label class="f" for="aiKey">کلید Gemini</label><input id="aiKey" type="password" autocomplete="off" dir="ltr" placeholder="AIza..." value="' + esc(a.aiKey || "") + '" data-change="set-aikey"></div><div><label class="f" for="aiModel">مدل</label><input id="aiModel" dir="ltr" placeholder="gemini-flash-latest" value="' + esc(a.aiModel || "") + '" data-change="set-aimodel"></div></div>' +
+      '<p class="hint">به‌روزرسانی خودکار: اگر کلید API باشد و آخرین همگام‌سازی بیش از ۱۰ دقیقه پیش باشد، با باز کردن برنامه (و هر ۱۰ دقیقه) آمار هر ۴ کانال تازه می‌شود (≈ ۱۲ واحد در هر دور).</p>' +
       '<p class="small" id="apiStatus" role="status" style="margin-top:10px">' + esc(a.lastStatus || "") + "</p></section>";
   }
 
@@ -561,7 +565,7 @@
 
   function render(state, route, ui) {
     window.__cccState = state;
-    if (state.profile.theme !== "pro" && CCC.simple) return CCC.simple.render(state, route, ui);
+    if ((state.profile.theme !== "pro" || route === "viral" || route === "monthly") && CCC.simple) { if (route === "viral" || route === "monthly") ui.sch = ui.sch || "pianova"; return CCC.simple.render(state, route, ui); }
     switch (route) {
       case "channels": return channelsView(state, ui);
       case "analytics": return analytics(state, ui);

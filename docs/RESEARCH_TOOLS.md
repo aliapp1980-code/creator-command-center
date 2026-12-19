@@ -9,3 +9,6 @@
 | yt-analytics-hub (https://github.com/sasank-in/yt-analytics-hub) | آمار Data API v3، تعامل، آوتلایر | همان APIهای عمومی، بدون سرور |
 
 نکته: همهٔ این ابزارها مدل یا تخمین دارند؛ این برنامه فقط قواعد شفاف روی داده واقعی می‌گذارد و کم‌داده را «کافی نیست» اعلام می‌کند.
+
+
+افزوده در ۰٫۴: ابزارهای Morningfame (https://outlierkit.com/blog/morningfame-review)، vidIQ (https://hokai.io/hub/tools/vidiq)، TubeBuddy (https://dbotmaker.io/review/tubebuddy)، Social Blade (https://socialblade.com/). جزئیات در AI_HANDOFF.md.

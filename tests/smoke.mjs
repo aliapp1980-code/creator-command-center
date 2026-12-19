@@ -2,9 +2,10 @@
 import vm from "node:vm"; import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const win = { addEventListener() {}, Intl, console, URLSearchParams, setTimeout, clearTimeout };
+const store = {}; win.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
 win.window = win; win.globalThis = win;
 const ctx = vm.createContext(win);
-for (const f of ["data", "engine", "api", "charts", "prompts", "ui", "simple"]) vm.runInContext(fs.readFileSync(path.join(root, "assets/js", f + ".js"), "utf8"), ctx, { filename: f });
+for (const f of ["data", "engine", "api", "charts", "prompts", "ai", "plan", "ui", "simple"]) vm.runInContext(fs.readFileSync(path.join(root, "assets/js", f + ".js"), "utf8"), ctx, { filename: f });
 const CCC = win.CCC; let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } };
 const mk = (status, body) => async () => ({ ok: status < 400, status, json: async () => body });
@@ -97,4 +98,45 @@ const m0 = os.channels[0].metrics;
 ok(m0.views28 === 1000 && m0.netSubs28 === 25 && m0.hours365 === 200 && m0.shorts90 === 99, "oauth parse " + JSON.stringify(m0).slice(0, 80));
 ok(os.channels[0].series.subs[1] === 500 && os.channels[0].series.subs[0] === 497, "subs series reconstructed");
 ok((await CCC.api.ownerSync(os, "tok", { fetch: async () => ({ ok: false, status: 401, json: async () => ({}) }) }).catch((e) => e.code)) === "token_expired", "expired token");
+
+// 6) رمزها ماندگارند و در state ذخیره نمی‌شوند
+{ const s1 = CCC.data.initialState(); s1.api.dataApiKey = "KEY1"; CCC.data.setSecret("dataApiKey", "KEY1"); CCC.data.setSecret("aiKey", "AI1"); CCC.data.save(s1);
+  ok(!/KEY1|AI1/.test(store["ccc.state.v1"] || ""), "secrets stripped from state");
+  const s2 = CCC.data.load(); ok(s2.api.dataApiKey === "KEY1" && s2.api.aiKey === "AI1", "secrets restored on load");
+  CCC.data.reset && CCC.data.reset(); const s3 = CCC.data.load(); ok(s3.api.dataApiKey === "KEY1", "secrets survive reset");
+  CCC.data.clearSecrets(); ok(!CCC.data.load().api.dataApiKey, "clearSecrets works"); }
+// 7) رقبای نوظهور
+{ const es = CCC.data.initialState(); es.api.dataApiKey = "K"; const me = es.channels[0]; me.metrics.subs = 1000;
+  const ef = async (url) => { const u = new URL(url); const j = (b) => ({ ok: true, status: 200, json: async () => b });
+    if (u.pathname.endsWith("/search")) return j({ items: u.searchParams.get("publishedAfter") ? [{ snippet: { channelId: "UCnew" } }] : [{ snippet: { channelId: "UCold" } }] });
+    if (u.pathname.endsWith("/channels")) return j({ items: [["new", 1200, new Date(Date.now() - 400 * 864e5).toISOString()], ["old", 900, "2015-01-01T00:00:00Z"]].map(([x, sb, cr]) => ({ id: "UC" + x, snippet: { title: "C" + x, publishedAt: cr }, statistics: { subscriberCount: String(sb), viewCount: "9000", videoCount: "20" }, contentDetails: { relatedPlaylists: { uploads: "UU" + x } } })) });
+    if (u.pathname.endsWith("/playlistItems")) return j({ items: [1, 2, 3, 4, 5, 6].map((i) => ({ contentDetails: { videoId: "v" + i } })) });
+    return j({ items: [1, 2, 3, 4, 5, 6].map((i) => ({ id: "v" + i, snippet: { title: "V" + i, publishedAt: new Date(Date.now() - i * 5 * 864e5).toISOString() }, statistics: { viewCount: String(i * 300) }, contentDetails: { duration: "PT8M" } })) }); };
+  const r = await CCC.api.discoverCompetitors(es, me, "piano", { fetch: ef });
+  ok(r.picked.some((c) => c.category === "emerging" && c.name === "Cnew"), "emerging detected " + JSON.stringify(r.picked.map((c) => [c.name, c.category]))); }
+// 8) ترند هم‌نیچ
+const tstate = CCC.data.initialState(); tstate.api.dataApiKey = "K"; tstate.channels[0].channelId = "UCmine";
+const tf = async (url) => { const u = new URL(url); const j = (b) => ({ ok: true, status: 200, json: async () => b });
+  if (u.pathname.endsWith("/search")) return j({ items: [1, 2, 3].map((i) => ({ id: { videoId: "t" + i } })) });
+  if (u.pathname.endsWith("/videos")) return j({ items: [1, 2, 3].map((i) => ({ id: "t" + i, snippet: { title: i === 1 ? "How to play 5 chords" : "Piano " + i, channelId: "UCz" + i, channelTitle: "Z" + i, publishedAt: new Date(Date.now() - i * 2 * 864e5).toISOString() }, statistics: { viewCount: String(i * 50000) }, contentDetails: { duration: i === 2 ? "PT30S" : "PT9M" } })) });
+  return j({ items: [1, 2, 3].map((i) => ({ id: "UCz" + i, statistics: i === 3 ? { hiddenSubscriberCount: true } : { subscriberCount: "2000" } })) }); };
+const tr = await CCC.api.trendingForNiche(tstate, tstate.channels[0], "piano", { fetch: tf });
+ok(tr.items.length === 3 && tr.items.every((x) => Number.isFinite(x.score)) && tr.items.some((x) => x.subs === null), "trending items + null subs");
+tstate.trends.pianova = tr;
+// 9) برنامهٔ ماهانه و نماها
+{ const ps = CCC.data.initialState(); ps.channels.forEach((c) => { c.videos = Array.from({ length: 16 }, (_, i) => ({ id: "p" + i, title: "Video " + i, type: i % 3 ? "long" : "short", publishedAt: new Date(Date.now() - (i + 1) * 4 * 864e5).toISOString().slice(0, 10), views: 100 + i * 37 })); });
+  ps.trends.pianova = tr; ps.profile.capacityPerWeek = 3;
+  for (const c of ps.channels) { const pl = CCC.plan.monthly(ps, c, { subs: 100, viewsPct: 30 });
+    ok(pl.slots.length >= 8 && pl.slots.every((x) => x.idea && x.time && x.date), "plan slots " + c.id);
+    ok(!/undefined|NaN/.test(JSON.stringify(pl)), "plan no NaN " + c.id);
+    ok(pl.perWeek <= 3 && pl.perWeek >= 1, "plan respects capacity"); }
+  const before = ps.tasks.length; const added = CCC.plan.toTasks(ps, ps.channels[3], CCC.plan.monthly(ps, ps.channels[3], {})); ok(added > 0 && ps.tasks.length === before + added && CCC.plan.toTasks(ps, ps.channels[3], CCC.plan.monthly(ps, ps.channels[3], {})) === 0, "plan->tasks idempotent");
+  ok(ps.tasks.slice(before).every((t) => t.status === "IDEA"), "locked channel tasks stay IDEA");
+  for (const th of ["simple", "pro"]) { ps.profile.theme = th; for (const v of ["viral", "monthly", "content-lab"]) for (const c of ps.channels) { let h = ""; try { h = CCC.ui.render(ps, v, Object.assign({}, ui, { sch: c.id, ideaCh: c.id })); } catch (e) { ok(false, "render " + v + " " + e.message); continue; } ok(!/undefined|NaN|\[object/.test(h) && h.length > 500, "view " + v + " " + th + " " + c.id); } }
+  const empty = CCC.data.initialState(); empty.channels[0].videos = []; ok(/داده کافی نیست/.test(CCC.simple.render(empty, "monthly", { sch: "pianova" })), "monthly needs data");
+  ok(!/undefined/.test(CCC.ai.viralPrompt(ps, ps.channels[0])), "ai prompt");
+  const aiR = await CCC.ai.ask(Object.assign({}, ps, { api: { aiKey: "G" } }), "hi", { json: true, fetch: async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"ideas":[]}' }] } }] }) }) }); ok(Array.isArray(aiR.ideas), "ai json parse");
+  ok((await CCC.ai.ask({ api: {} }, "x").catch((e) => e.code)) === "no_ai_key", "ai without key"); }
+// 10) پارس مخاطب OAuth
+ok(os.channels[0].audience && os.channels[0].audience.countries.length === 1 && os.channels[0].audience.traffic[0].k === "SHORTS", "audience parsed");
 console.log(`pass=${pass} fail=${fail}`); process.exit(fail ? 1 : 0);

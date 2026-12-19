@@ -175,7 +175,7 @@ body.t-simple{background:var(--bg)}
 .s-title{font-size:26px;margin-bottom:14px}
 .s-big{font-size:34px;font-weight:700;line-height:1.3;font-variant-numeric:tabular-nums}
 .s-kpi{text-align:center}
-.s-note{padding:12px 14px;border-radius:12px;background:#F0EEE8;border:1px solid var(--line);margin:0 0 14px;font-size:14px}
+.s-note{padding:12px 14px;border-radius:12px;background:var(--card2,#F0EEE8);border:1px solid var(--line);margin:0 0 14px;font-size:14px}
 .s-note.warn{background:#FBEFD5;border-color:#E6CF94;color:#5A4300}
 .s-note.ok{background:#E4F3EA;border-color:#B5DCC3;color:#1E5B38}
 .s-num{width:28px;height:28px;border-radius:50%;background:var(--gold);color:#fff;display:inline-flex;align-items:center;justify-content:center}
@@ -186,3 +186,8 @@ body.t-simple{background:var(--bg)}
 .t-simple .badge-gold{background:#F3E6C4;color:#6B4C00;border-color:#D9C07A}
 .t-simple .empty{color:var(--muted)}
 .t-simple .card .row[style*="gap:18px"]{justify-content:flex-start}.t-simple .card .row[style*="gap:18px"]>div:last-child{flex:0 1 220px !important}
+
+.s-slot{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card2)}
+.s-pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.8}
+.t-simple .s-note.warn{color:#5A4300}
+body:not(.t-simple) .s-note.warn{background:#3a2f12;color:#f3dfa8;border-color:#6b5520}

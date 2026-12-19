@@ -289,7 +289,7 @@
       channels: buildDemoChannels(),
       competitors,
       ideas,
-      tasks,
+      tasks, plans: {}, trends: {},
       network,
       alertRules: ALERT_RULES,
       alertsSeen: [],
@@ -307,36 +307,61 @@
       return s;
     } catch (e) { return null; }
   }
+  /* کلیدها و توکن‌ها در کلید جداگانه نگه داشته می‌شوند تا با «بازنشانی داده» یا ورود JSON پاک نشوند */
+  const SECRET_KEYS = ["dataApiKey", "clientId", "oauth", "aiKey", "aiModel"];
+  function getSecrets() {
+    try { const st = persist(); const raw = st && st.getItem("ccc.secrets.v1"); return raw ? JSON.parse(raw) || {} : {}; } catch (e) { return {}; }
+  }
+  function setSecret(k, v) {
+    try {
+      const st = persist(); if (!st) return false;
+      const o = getSecrets();
+      if (v === "" || v == null) delete o[k]; else o[k] = v;
+      st.setItem("ccc.secrets.v1", JSON.stringify(o));
+      return true;
+    } catch (e) { return false; }
+  }
+  function clearSecrets() { try { const st = persist(); if (st) st.removeItem("ccc.secrets.v1"); } catch (e) {} }
+  function withSecrets(s) {
+    s.api = Object.assign({ dataApiKey: "", analyticsConnected: false, lastSync: null, quotaUsed: 0, quotaLimit: 10000 }, s.api || {});
+    const sec = getSecrets();
+    SECRET_KEYS.forEach((k) => { if (sec[k] !== undefined) s.api[k] = sec[k]; });
+    s.profile = s.profile || {}; s.plans = s.plans || {}; s.trends = s.trends || {};
+    return s;
+  }
   function load() {
     try {
       const st = persist();
-      if (!st) return initialState();
+      if (!st) return withSecrets(initialState());
       const raw = st.getItem("ccc.state.v1");
-      if (!raw) return initialState();
+      if (!raw) return withSecrets(initialState());
       const s = JSON.parse(raw);
-      if (!s || !s.channels) return initialState();
+      if (!s || !s.channels) return withSecrets(initialState());
       s.channels = s.channels.map((c) => {
         // قفل کانال هنرمند هرگز از داده‌های ذخیره‌شده حذف نمی‌شود
         if (c.id === "alibaghbani") c.locked = true;
         return c;
       });
-      return s;
+      return withSecrets(s);
     } catch (e) {
-      return initialState();
+      return withSecrets(initialState());
     }
   }
   function save(state) {
     try {
       const st = persist();
       if (!st) return false;
-      st.setItem("ccc.state.v1", JSON.stringify(state));
+      const copy = Object.assign({}, state, { api: Object.assign({}, state.api) });
+      SECRET_KEYS.forEach((k) => { delete copy.api[k]; });
+      st.setItem("ccc.state.v1", JSON.stringify(copy));
+      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
       return true;
     } catch (e) { return false; }
   }
   function reset() {
     try { const st = persist(); if (st) st.removeItem("ccc.state.v1"); } catch (e) {}
-    return initialState();
+    return withSecrets(initialState());
   }
 
-  CCC.data = { RELIABILITY, YPP, COUNTRIES, ALERT_RULES, initialState, load, save, reset, buildDemoChannels };
+  CCC.data = { RELIABILITY, YPP, COUNTRIES, ALERT_RULES, initialState, load, save, reset, setSecret, getSecrets, clearSecrets, withSecrets, SECRET_KEYS, buildDemoChannels };
 })(window);

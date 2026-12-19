@@ -43,6 +43,8 @@
     try { body = await res.json(); } catch (e) { /* پاسخ غیر JSON */ }
     if (!res.ok) throw classify(res.status, body);
     if (opts.state) {
+      const today = new Date().toISOString().slice(0, 10);
+      if (opts.state.api.quotaDay !== today) { opts.state.api.quotaDay = today; opts.state.api.quotaUsed = 0; }
       opts.state.api.quotaUsed = (opts.state.api.quotaUsed || 0) + (COST[path.split("/")[0]] || 1);
     }
     return body || {};
@@ -94,6 +96,8 @@
         title: (x.snippet && x.snippet.title) || "",
         type: dur != null && dur <= 180 ? "short" : "long",
         publishedAt: ((x.snippet && x.snippet.publishedAt) || "").slice(0, 10),
+        publishedAtFull: (x.snippet && x.snippet.publishedAt) || "",
+        thumb: x.snippet && x.snippet.thumbnails && x.snippet.thumbnails.medium && x.snippet.thumbnails.medium.url,
         durationSec: dur,
         views: st.viewCount != null ? Number(st.viewCount) : null,
         likes: st.likeCount != null ? Number(st.likeCount) : null,
@@ -202,13 +206,17 @@
   /* ---------- کشف رقبای هم‌نیچ و انتخاب بهترین‌ها (فقط دادهٔ عمومی) ---------- */
   const median = (a) => { const x = a.filter((v) => v != null && !Number.isNaN(v)).sort((p, q) => p - q); if (!x.length) return null; const m = x.length >> 1; return x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2; };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  /* هزینهٔ سهمیه ≈ 100 (search) + 1 + 2×تعداد کاندیدا */
+  /* هزینهٔ سهمیه ≈ ۲×100 (search) + 1 + 2×تعداد کاندیدا (حداکثر ۸) */
   async function discoverCompetitors(state, ch, query, opts) {
     const key = state.api.dataApiKey;
     const o = Object.assign({}, opts, { state });
     const mine = new Set(state.channels.map((c) => c.channelId).filter(Boolean));
-    const sr = await call(key, "search", { part: "snippet", type: "channel", q: query, maxResults: "25", relevanceLanguage: "en" }, o);
-    const ids = Array.from(new Set((sr.items || []).map((i) => (i.snippet && i.snippet.channelId) || (i.id && i.id.channelId)).filter((id) => id && !mine.has(id))));
+    const since = new Date(Date.now() - 36 * 30.4 * 864e5).toISOString();
+    const base = { part: "snippet", type: "channel", q: query, maxResults: "25", relevanceLanguage: "en" };
+    const sr = await call(key, "search", base, o);
+    let sr2 = { items: [] };
+    try { sr2 = await call(key, "search", Object.assign({}, base, { publishedAfter: since }), o); } catch (e) { if (e.code === "quota" || e.code === "invalid_key") throw e; }
+    const ids = Array.from(new Set(((sr.items || []).concat(sr2.items || [])).map((i) => (i.snippet && i.snippet.channelId) || (i.id && i.id.channelId)).filter((id) => id && !mine.has(id))));
     if (!ids.length) return { found: 0, picked: [] };
     const cr = await call(key, "channels", { part: "snippet,statistics,contentDetails", id: ids.slice(0, 50).join(",") }, o);
     const mySubs = (ch.metrics.subs != null ? ch.metrics.subs : ch.metrics.subsEnd) || 0;
@@ -216,11 +224,15 @@
       const st = it.statistics || {};
       return { id: it.id, name: it.snippet.title, handle: it.snippet.customUrl || "", created: (it.snippet.publishedAt || "").slice(0, 10), subs: st.hiddenSubscriberCount ? null : Number(st.subscriberCount || 0), totalViews: Number(st.viewCount || 0), videos: Number(st.videoCount || 0), uploads: it.contentDetails && it.contentDetails.relatedPlaylists && it.contentDetails.relatedPlaylists.uploads };
     }).filter((c) => c.subs != null && c.videos >= 5 && c.uploads);
+    const ageOf = (c) => (c.created ? (Date.now() - Date.parse(c.created)) / (30.4 * 864e5) : 99);
+    const isEmerging = (c) => ageOf(c) <= 36 && c.subs >= mySubs * 0.5 && c.subs <= mySubs * 2;
+    const dist = (c) => Math.abs(Math.log((c.subs + 50) / (mySubs + 50)));
     const lo = Math.max(50, mySubs * 0.2), hi = Math.max(5000, mySubs * 15);
     let near = cands.filter((c) => c.subs >= lo && c.subs <= hi);
     if (near.length < 3) near = cands;
-    near.sort((a, b) => Math.abs(Math.log((a.subs + 50) / (mySubs + 50))) - Math.abs(Math.log((b.subs + 50) / (mySubs + 50))));
-    const pick = near.slice(0, 6);
+    const emerg = cands.filter(isEmerging).sort((a, b) => dist(a) - dist(b)).slice(0, 3);
+    const rest = near.filter((c) => !emerg.includes(c)).sort((a, b) => dist(a) - dist(b)).slice(0, 5);
+    const pick = emerg.concat(rest);
     const out = [];
     for (const c of pick) {
       let vids = [];
@@ -236,8 +248,7 @@
       const top = vids.slice().sort((a, b) => (b.views || 0) - (a.views || 0))[0];
       const ratio = med / Math.max(c.subs, 100);
       const score = Math.round(70 * clamp(ratio / 1.5, 0, 1) + 30 * clamp(cadence / 2, 0, 1));
-      const ageM = c.created ? (now - Date.parse(c.created)) / (30.4 * 864e5) : 99;
-      const category = c.subs > mySubs * 5 && c.subs > 5000 ? "reference" : ageM <= 36 ? "emerging" : "direct";
+      const category = isEmerging(c) ? "emerging" : c.subs > mySubs * 5 && c.subs > 5000 ? "reference" : "direct";
       out.push({
         id: "r-" + c.id, isDemo: false, pending: false, forChannel: ch.id, channelId: c.id, source: "api", fetchedAt: new Date().toISOString(),
         name: c.name, url: "https://www.youtube.com/channel/" + c.id, category, subs: c.subs, totalViews: c.totalViews, videos: c.videos, created: c.created,
@@ -251,10 +262,52 @@
       });
     }
     out.sort((a, b) => b.score - a.score);
-    const best = out.slice(0, 5);
+    const em = out.filter((c) => c.category === "emerging").slice(0, 2);
+    const best = em.concat(out.filter((c) => !em.includes(c))).slice(0, 5).sort((a, b) => b.score - a.score);
     state.competitors = state.competitors.filter((c) => c.forChannel !== ch.id).concat(best);
     state.audit.push({ at: new Date().toISOString(), action: "discover", channel: ch.id, q: query, found: ids.length, kept: best.length });
     return { found: ids.length, picked: best };
+  }
+
+
+  /* ---------- ترند و وایرال هم‌نیچ (دادهٔ عمومی، ≈ ۱۰۳ واحد سهمیه) ---------- */
+  async function trendingForNiche(state, ch, query, opts) {
+    const key = state.api.dataApiKey;
+    const o = Object.assign({}, opts, { state });
+    const after = new Date(Date.now() - 14 * 864e5).toISOString();
+    const sr = await call(key, "search", { part: "snippet", type: "video", order: "viewCount", q: query, publishedAfter: after, maxResults: "25", relevanceLanguage: "en" }, o);
+    const ids = (sr.items || []).map((i) => i.id && i.id.videoId).filter(Boolean);
+    if (!ids.length) return { items: [], at: new Date().toISOString(), q: query };
+    const vr = await call(key, "videos", { part: "snippet,statistics,contentDetails", id: ids.join(",") }, o);
+    const chIds = Array.from(new Set((vr.items || []).map((v) => v.snippet.channelId)));
+    const cr = await call(key, "channels", { part: "statistics", id: chIds.join(",") }, o);
+    const subs = {}; (cr.items || []).forEach((c) => { subs[c.id] = c.statistics && !c.statistics.hiddenSubscriberCount ? Number(c.statistics.subscriberCount) : null; });
+    const now = Date.now(), mine = new Set(state.channels.map((c) => c.channelId).filter(Boolean));
+    const items = (vr.items || []).filter((v) => !mine.has(v.snippet.channelId)).map((v) => {
+      const views = Number((v.statistics || {}).viewCount || 0), age = Math.max(0.5, (now - Date.parse(v.snippet.publishedAt)) / 864e5);
+      const sc = subs[v.snippet.channelId], dur = isoSec(v.contentDetails && v.contentDetails.duration);
+      const vpd = views / age, ratio = views / Math.max(sc || 0, 100);
+      return { id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, channelId: v.snippet.channelId, views, ageDays: +age.toFixed(1), vpd: Math.round(vpd), subs: sc, ratio: +ratio.toFixed(1), type: dur != null && dur <= 180 ? "short" : "long", durationSec: dur, publishedAt: v.snippet.publishedAt, score: +(Math.log10(vpd + 1) + Math.log10(ratio + 1)).toFixed(2) };
+    }).sort((a, b) => b.score - a.score).slice(0, 8);
+    state.audit.push({ at: new Date().toISOString(), action: "trending", channel: ch.id, q: query, n: items.length });
+    return { items, at: new Date().toISOString(), q: query };
+  }
+
+  /* رقبای دستی «در انتظار» را با هندل/لینک از API پر می‌کند (≈ ۴ واحد برای هر رقیب) */
+  async function refreshPending(state, opts) {
+    const key = state.api.dataApiKey, o = Object.assign({}, opts, { state });
+    let n = 0;
+    for (const c of state.competitors.filter((x) => x.pending && !x.isDemo)) {
+      const m = /youtube\.com\/(@[\w.\-]+)/.exec(c.url || "") || /^(@[\w.\-]+)$/.exec((c.url || c.name || "").trim());
+      const idm = /channel\/(UC[\w-]{22})/.exec(c.url || "");
+      if (!m && !idm) continue;
+      const pub = await channelPublic(key, { id: idm && idm[1], handle: m && m[1] }, o);
+      const vids = await recentVideos(key, pub.uploads, 15, o);
+      const views = vids.map((v) => v.views).filter((x) => x != null);
+      Object.assign(c, { pending: false, subs: pub.subs, totalViews: pub.totalViews, videos: pub.videos, channelId: pub.channelId, medianViews: views.length ? Math.round(median(views)) : null, source: "api", fetchedAt: new Date().toISOString(), note: "دادهٔ عمومی API" });
+      n++;
+    }
+    return n;
   }
 
   /* ---------- OAuth در مرورگر (Google Identity Services؛ بدون سرور و بدون client secret) ---------- */
@@ -268,7 +321,7 @@
       global.document.head.appendChild(s);
     });
   }
-  async function requestToken(clientId) {
+  async function requestToken(clientId, silent) {
     if (!clientId) throw err("no_client", "ابتدا OAuth Client ID را وارد کن.");
     await loadGsi();
     return new Promise((res, rej) => {
@@ -277,7 +330,7 @@
         callback: (r) => (r.error ? rej(err("oauth", "ورود ناموفق: " + (r.error_description || r.error))) : res({ token: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3600) * 1000 - 60000 })),
         error_callback: (e) => rej(err("oauth", "پنجرهٔ ورود بسته شد یا مسدود است (" + ((e && e.type) || "popup") + ").")),
       });
-      tc.requestAccessToken({ prompt: "" });
+      tc.requestAccessToken({ prompt: silent ? "none" : "" });
     });
   }
   async function bearer(url, token, opts) {
@@ -326,6 +379,12 @@
       const sh = (rs.rows || []).find((r) => /short/i.test(r[0]));
       if (sh) m.shorts90 = sh[1];
     } catch (e) {}
+    const aud = {};
+    const win = { startDate: ymd(end - 27 * 864e5), endDate: ymd(end) };
+    try { const rc = await rep(token, Object.assign({ dimensions: "country", metrics: "views", sort: "-views", maxResults: "5" }, win), opts); aud.countries = (rc.rows || []).map((r) => ({ c: r[0], views: r[1] })); } catch (e) {}
+    try { const rt = await rep(token, Object.assign({ dimensions: "insightTrafficSourceType", metrics: "views", sort: "-views" }, win), opts); aud.traffic = (rt.rows || []).map((r) => ({ k: r[0], views: r[1] })); } catch (e) {}
+    try { const ra = await rep(token, Object.assign({ dimensions: "ageGroup,gender", metrics: "viewerPercentage" }, win), opts); aud.demo = (ra.rows || []).map((r) => ({ age: r[0], g: r[1], pct: r[2] })); } catch (e) {}
+    if (Object.keys(aud).length) ch.audience = Object.assign({ at: new Date().toISOString() }, aud);
     ch.reliability = Object.assign({}, ch.reliability, { all: "mixed", analytics: "oauth", syncedAt: new Date().toISOString() });
     state.api.analyticsConnected = true; state.api.lastSync = new Date().toISOString();
     return { channel: ch.brand, views28: m.views28, hours365: m.hours365 };
@@ -345,5 +404,5 @@
   }
   const workerSession = (base, opts) => workerGet(base, "/api/session", opts);
 
-  CCC.api = { discoverCompetitors, requestToken, ownerSync, median, classify, call, isoSec, testKey, channelPublic, recentVideos, syncChannel, parseCsv, importCsv, workerSession, workerGet, COST };
+  CCC.api = { trendingForNiche, refreshPending, discoverCompetitors, requestToken, ownerSync, median, classify, call, isoSec, testKey, channelPublic, recentVideos, syncChannel, parseCsv, importCsv, workerSession, workerGet, COST };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -19,8 +19,8 @@
 
   function route() {
     const r = (location.hash || "#overview").slice(1);
-    if (state.profile.theme !== "pro") return ["growth", "competitors", "settings"].includes(r) ? r : "overview";
-    return ["overview", "channels", "analytics", "competitors", "content-lab", "growth", "monetization", "network", "calendar", "ai-studio", "reports", "settings"].includes(r) ? r : "overview";
+    if (state.profile.theme !== "pro") return ["growth", "competitors", "settings", "viral", "monthly"].includes(r) ? r : "overview";
+    return ["overview", "channels", "analytics", "competitors", "content-lab", "growth", "monetization", "network", "calendar", "ai-studio", "reports", "settings", "viral", "monthly"].includes(r) ? r : "overview";
   }
   function paint() {
     const r = route();
@@ -92,15 +92,36 @@
       } else if (kind === "discover") {
         const ch = state.channels.find((c) => c.id === ui.sch) || state.channels[0];
         const q = (document.getElementById("nicheQ") || {}).value || CCC.simple.niceQuery(state, ch);
-        if (!confirm("جست‌وجوی رقبا حدود ۱۱۰ واحد از سهمیهٔ روزانه (۱۰٬۰۰۰) مصرف می‌کند. ادامه؟")) { busy = false; return; }
+        if (!confirm("جست‌وجوی رقبا (شامل رقبای نوظهور) حدود ۲۱۰ واحد از سهمیهٔ روزانه (۱۰٬۰۰۰) مصرف می‌کند. ادامه؟")) { busy = false; return; }
         setStatus("در حال جست‌وجو و سنجش کانال‌ها…");
         const r = await CCC.api.discoverCompetitors(state, ch, q);
         setStatus(r.picked.length ? r.found + " کانال پیدا شد؛ " + r.picked.length + " مورد برتر انتخاب شد." : "کانال مناسبی پیدا نشد؛ عبارت دیگری امتحان کن.");
         commit();
+      } else if (kind === "viral-run" || kind === "plan-research") {
+        const ch = state.channels.find((c) => c.id === ui.sch) || state.channels[0];
+        const q = (document.getElementById("viralQ") || {}).value || CCC.simple.niceQuery(state, ch);
+        setStatus("در حال خواندن ترندهای ۱۴ روز اخیر…");
+        state.trends[ch.id] = await CCC.api.trendingForNiche(state, ch, q);
+        let extra = "";
+        try { const n = await CCC.api.refreshPending(state); if (n) extra = " · " + n + " رقیب دستی تکمیل شد"; } catch (e) {}
+        setStatus(state.trends[ch.id].items.length ? state.trends[ch.id].items.length + " ویدیوی ترند پیدا شد" + extra : "ترندی پیدا نشد؛ عبارت دیگری امتحان کن.");
+        commit();
+      } else if (kind === "viral-ai" || kind === "plan-ai") {
+        const ch = state.channels.find((c) => c.id === ui.sch) || state.channels[0];
+        setStatus("در حال پرسیدن از Gemini…");
+        if (kind === "viral-ai") {
+          const r = await CCC.ai.ask(state, CCC.ai.viralPrompt(state, ch), { json: true });
+          state.trends[ch.id].ai = { ideas: (r.ideas || []).slice(0, 5), at: new Date().toISOString() };
+        } else {
+          const pl = CCC.plan.monthly(state, ch, CCC.simple.goalOf(state, ch));
+          state.plans[ch.id] = { text: await CCC.ai.ask(state, CCC.ai.monthlyPrompt(state, ch, pl)), at: new Date().toISOString() };
+        }
+        setStatus("پاسخ Gemini دریافت شد.");
+        commit();
       } else if (kind === "connect-google") {
         setStatus("در حال باز کردن ورود Google…");
         const t = await CCC.api.requestToken(state.api.clientId);
-        state.api.oauth = { token: t.token, exp: t.exp };
+        state.api.oauth = { token: t.token, exp: t.exp }; D.setSecret("oauth", state.api.oauth);
         const r = await CCC.api.ownerSync(state, t.token);
         setStatus("آمار خصوصی «" + r.channel + "» خوانده شد: بازدید ۲۸ روز " + r.views28 + (r.hours365 != null ? "، ساعت ۳۶۵ روز " + r.hours365 : ""));
         commit();
@@ -129,8 +150,26 @@
     else if (a === "open-settings") { go("settings"); }
     else if (a === "simple-ch") { ui.sch = v; paint(); }
     else if (a === "toggle-theme") { state.profile.theme = state.profile.theme === "pro" ? "simple" : "pro"; commit(state.profile.theme === "pro" ? "تم پیشرفته" : "تم ساده"); }
+    else if (a === "viral-run" || a === "plan-research" || a === "viral-ai" || a === "plan-ai") { ui.sch = v || ui.sch; runApi(a); }
+    else if (a === "viral-prompt" || a === "plan-prompt") {
+      const ch = state.channels.find((c) => c.id === v) || state.channels[0];
+      copyText(a === "viral-prompt" ? CCC.ai.viralPrompt(state, ch) : CCC.ai.monthlyPrompt(state, ch, CCC.plan.monthly(state, ch, CCC.simple.goalOf(state, ch))), "پرامپت کپی شد؛ در هر هوش مصنوعی بچسبان");
+    }
+    else if (a === "plan-copy") { const ch = state.channels.find((c) => c.id === v) || state.channels[0]; copyText(CCC.simple.planMd(CCC.plan.monthly(state, ch, CCC.simple.goalOf(state, ch)), ch), "برنامه کپی شد"); }
+    else if (a === "plan-tasks") {
+      const ch = state.channels.find((c) => c.id === v) || state.channels[0];
+      const n = CCC.plan.toTasks(state, ch, CCC.plan.monthly(state, ch, CCC.simple.goalOf(state, ch)));
+      state.audit.push({ at: new Date().toISOString(), action: "plan-to-tasks", channel: ch.id, n }); commit(n + " ایده به تقویم اضافه شد");
+    }
+    else if (a === "viral-task") {
+      const [cid, i] = v.split(":"); const ch = state.channels.find((c) => c.id === cid), it = ((state.trends[cid] || {}).items || [])[Number(i)];
+      if (!ch || !it) return toast("ایده پیدا نشد");
+      const x = CCC.plan.personalize(state, ch, it);
+      state.tasks.push({ id: "t" + Date.now(), channelId: cid, title: x.draftTitle, status: "IDEA", due: new Date(Date.now() + 864e5).toISOString().slice(0, 10), format: x.format });
+      commit("به تقویم اضافه شد");
+    }
     else if (a === "discover" || a === "connect-google" || a === "clear-keys") {
-      if (a === "clear-keys") { state.api.dataApiKey = ""; state.api.oauth = null; commit("کلید و توکن پاک شد"); }
+      if (a === "clear-keys") { D.clearSecrets(); state.api.dataApiKey = ""; state.api.oauth = null; state.api.aiKey = ""; state.api.clientId = ""; commit("کلید و توکن پاک شد"); }
       else runApi(a);
     }
     else if (a === "make-package") {
@@ -200,8 +239,15 @@
     else if (t.dataset.change === "growthCh") { ui.growthCh = t.value; paint(); }
     else if (t.dataset.change === "set-country") { state.profile.country = t.value; commit("کشور ذخیره شد"); }
     else if (t.dataset.change === "set-capacity") { state.profile.capacityPerWeek = Math.max(0, Math.min(21, Number(t.value) || 0)); commit(); }
-    else if (t.dataset.change === "set-key") { state.api.dataApiKey = t.value.trim(); D.save(state); toast("کلید ذخیره شد (فقط در این مرورگر)"); }
-    else if (t.dataset.change === "set-clientid") { state.api.clientId = t.value.trim(); D.save(state); toast("Client ID ذخیره شد"); }
+    else if (t.dataset.change === "set-key") { state.api.dataApiKey = t.value.trim(); D.setSecret("dataApiKey", state.api.dataApiKey); D.save(state); toast("کلید ذخیره شد (فقط در این مرورگر)"); }
+    else if (t.dataset.change === "set-clientid") { state.api.clientId = t.value.trim(); D.setSecret("clientId", state.api.clientId); D.save(state); toast("Client ID ذخیره شد"); }
+    else if (t.dataset.change === "set-aikey") { state.api.aiKey = t.value.trim(); D.setSecret("aiKey", state.api.aiKey); D.save(state); toast("کلید Gemini ذخیره شد (فقط در این مرورگر)"); }
+    else if (t.dataset.change === "set-aimodel") { state.api.aiModel = t.value.trim(); D.setSecret("aiModel", state.api.aiModel); D.save(state); }
+    else if (t.dataset.change === "plan-subs" || t.dataset.change === "plan-views") {
+      state.api.planGoal = state.api.planGoal || {}; const g = state.api.planGoal[t.dataset.ch] = state.api.planGoal[t.dataset.ch] || {};
+      const n = Math.max(0, Number(t.value) || 0); if (t.dataset.change === "plan-subs") g.subs = Math.max(1, n); else g.viewsPct = n; commit();
+    }
+    else if (t.dataset.change === "plan-tz") { state.profile.audienceTz = t.value === "" ? null : Math.max(-12, Math.min(14, Number(t.value) || 0)); commit(); }
     else if (t.dataset.change === "set-niche") { state.api.niche[t.dataset.ch] = t.value.trim(); D.save(state); }
     else if (t.dataset.change === "set-worker") { state.api.workerUrl = t.value.trim(); D.save(state); }
     else if (t.dataset.change === "import-csv") {
@@ -229,7 +275,7 @@
           const s = JSON.parse(String(rd.result));
           if (!s || !Array.isArray(s.channels)) throw new Error("ساختار نامعتبر");
           s.channels.forEach((c) => { if (c.id === "alibaghbani") c.locked = true; });
-          state = Object.assign(D.initialState(), s);
+          state = D.withSecrets(Object.assign(D.initialState(), s));
           state.audit = (state.audit || []).concat([{ at: new Date().toISOString(), action: "import-json" }]);
           commit("داده وارد شد");
         } catch (e) { toast("فایل معتبر نیست: " + e.message); }
@@ -286,6 +332,30 @@
   window.addEventListener("beforeunload", () => D.save(state));
 
   paint();
+
+  /* به‌روزرسانی خودکار: با باز شدن برنامه و هر ۱۰ دقیقه (فقط وقتی تب دیده می‌شود) */
+  let tokenTried = false;
+  async function autoLive() {
+    if (busy || document.hidden || !state.api.dataApiKey) return;
+    const last = state.api.lastSync ? Date.parse(state.api.lastSync) : 0;
+    if (Date.now() - last < 10 * 60 * 1000) return;
+    await runApi("sync-all");
+  }
+  async function silentToken() {
+    const o = state.api.oauth;
+    if (!state.api.clientId || (o && o.exp > Date.now() + 60000) || tokenTried || !(o && o.token)) return;
+    tokenTried = true;
+    try {
+      const t = await CCC.api.requestToken(state.api.clientId, true);
+      state.api.oauth = { token: t.token, exp: t.exp }; D.setSecret("oauth", state.api.oauth);
+      await CCC.api.ownerSync(state, t.token); commit("آمار خصوصی تازه شد");
+    } catch (e) { state.api.lastStatus = "تمدید خودکار توکن Google ممکن نشد؛ در تنظیمات «اتصال Google» را یک بار بزن."; D.save(state); }
+  }
+  setTimeout(autoLive, 800);
+  setInterval(autoLive, 10 * 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) autoLive(); });
+  document.addEventListener("pointerdown", () => silentToken(), { once: true });
+
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
