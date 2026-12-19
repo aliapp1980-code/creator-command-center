@@ -1,0 +1,20 @@
+name = "creator-command-center-api"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ccc"
+database_id = "REPLACE_WITH_D1_ID"
+
+[triggers]
+crons = ["17 3 * * *"]
+
+# Secrets (با `wrangler secret put NAME` تنظیم کن، هرگز در فایل نگذار):
+#   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, TOKEN_KEY, STATE_SECRET, YT_API_KEY
+# متغیرهای غیرراز (vars):
+[vars]
+OWNER_ID = "owner"
+APP_URL = "https://REPLACE.pages.dev/"
+REDIRECT_URI = "https://REPLACE.workers.dev/auth/callback"
+ALLOWED_ORIGINS = "https://REPLACE.pages.dev"

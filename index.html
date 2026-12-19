@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CREATOR COMMAND CENTER</title>
+<meta name="theme-color" content="#0B0B0D">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<a class="skip" href="#view">پرش به محتوا</a>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <div>
+      <h1>CREATOR COMMAND CENTER</h1>
+      <p>مرکز فرمان مدیریت کانال‌های یوتیوب</p>
+    </div>
+  </div>
+  <div class="topmeta">
+    <span id="modeBadge" class="badge badge-demo">داده نمایشی</span>
+    <span id="updatedAt" class="muted small">—</span>
+    <button class="btn btn-ghost" data-action="open-settings">تنظیمات</button>
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="sidenav" aria-label="ناوبری اصلی">
+    <a href="#overview" data-nav="overview">نمای کلی</a>
+    <a href="#channels" data-nav="channels">کانال‌های من</a>
+    <a href="#analytics" data-nav="analytics">تحلیل‌ها</a>
+    <a href="#competitors" data-nav="competitors">رقبا</a>
+    <a href="#content-lab" data-nav="content-lab">آزمایشگاه محتوا</a>
+    <a href="#growth" data-nav="growth">مسیر رشد</a>
+    <a href="#monetization" data-nav="monetization">درآمد</a>
+    <a href="#network" data-nav="network">شبکه و همکاری</a>
+    <a href="#calendar" data-nav="calendar">تقویم محتوا</a>
+    <a href="#ai-studio" data-nav="ai-studio">استودیوی هوش مصنوعی</a>
+    <a href="#reports" data-nav="reports">گزارش‌ها</a>
+    <a href="#settings" data-nav="settings">تنظیمات</a>
+  </nav>
+
+  <main id="view" tabindex="-1">
+    <noscript><p class="card">این برنامه برای اجرا به جاوااسکریپت نیاز دارد.</p></noscript>
+  </main>
+</div>
+
+<footer class="foot">
+  <div class="legend">
+    <span><b class="dot dot-verified"></b> تأییدشده (OAuth)</span>
+    <span><b class="dot dot-public"></b> عمومی (API)</span>
+    <span><b class="dot dot-estimate"></b> تخمین</span>
+    <span><b class="dot dot-demo"></b> نمایشی</span>
+    <span><b class="dot dot-na"></b> ناموجود</span>
+  </div>
+  <p class="muted small" id="footNote">
+    هیچ داده‌ای به‌عنوان آمار واقعی کانال شما نمایش داده نمی‌شود مگر پس از اتصال OAuth. مقادیر پیش‌فرض «نمایشی» برچسب خورده‌اند.
+  </p>
+</footer>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="assets/js/data.js"></script>
+<script src="assets/js/engine.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/charts.js"></script>
+<script src="assets/js/prompts.js"></script>
+<script src="assets/js/ui.js"></script>
+<script src="assets/js/main.js"></script>
+</body>
+</html>

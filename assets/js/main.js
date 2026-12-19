@@ -1,0 +1,262 @@
+/* اتصال رابط به وضعیت، مسیریابی و کنش‌ها */
+(function (global) {
+  "use strict";
+  const CCC = global.CCC, E = CCC.engine, D = CCC.data;
+
+  let state = D.load();
+  const ui = { period: 28, metric: "views", vtype: "all", compCat: "all", ideaCh: "pianova", growthCh: "pianova", prompt: { tool: "hark", taskKey: "competitor_research", modeKey: "research", channelId: "pianova" } };
+  const view = document.getElementById("view");
+
+  const toast = (msg) => {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => t.classList.remove("show"), 2600);
+  };
+
+  function route() {
+    const r = (location.hash || "#overview").slice(1);
+    return ["overview", "channels", "analytics", "competitors", "content-lab", "growth", "monetization", "network", "calendar", "ai-studio", "reports", "settings"].includes(r) ? r : "overview";
+  }
+  function paint() {
+    const r = route();
+    document.querySelectorAll(".sidenav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === r));
+    view.innerHTML = CCC.ui.render(state, r, ui);
+    document.getElementById("modeBadge").className = "badge " + (state.mode === "demo" ? "badge-demo" : "badge-live");
+    document.getElementById("modeBadge").textContent = state.mode === "demo" ? "داده نمایشی" : "داده متصل";
+    document.getElementById("updatedAt").textContent = "آخرین به‌روزرسانی: " + E.dateFa(state.api.lastSync || state.createdAt);
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }
+  function commit(msg) {
+    D.save(state);
+    paint();
+    if (msg) toast(msg);
+  }
+  function go(hash) { location.hash = hash; }
+  function isLocked(id) { const c = state.channels.find((x) => x.id === id); return !!(c && c.locked); }
+
+  function copyText(text, okMsg) {
+    const done = () => toast(okMsg || "کپی شد");
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => fallback());
+    } else fallback();
+    function fallback() {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); done(); } catch (e) { toast("کپی نشد؛ متن را دستی انتخاب کن"); }
+      ta.remove();
+    }
+  }
+  function download(name, text, type) {
+    const blob = new Blob([text], { type: type || "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  }
+
+  function setStatus(msg) {
+    state.api.lastStatus = msg;
+    D.save(state);
+    const el = document.getElementById("apiStatus");
+    if (el) el.textContent = msg;
+  }
+  let busy = false;
+  async function runApi(kind) {
+    if (busy) return;
+    busy = true;
+    try {
+      if (kind === "test-key") {
+        setStatus("در حال آزمایش کلید…");
+        const r = await CCC.api.testKey(state.api.dataApiKey, { state });
+        setStatus(r.found ? "کلید معتبر است و YouTube Data API پاسخ داد." : "کلید معتبر است، اما کانال آزمایشی پیدا نشد.");
+      } else if (kind === "sync-all") {
+        const out = [];
+        for (const ch of state.channels) {
+          setStatus("در حال خواندن " + ch.brand + "…");
+          try { const r = await CCC.api.syncChannel(state, ch); out.push(ch.brand + ": " + (r.subs == null ? "مشترک پنهان" : r.subs) + " مشترک، " + r.videos + " ویدیو"); }
+          catch (e) { out.push(ch.brand + ": ✗ " + e.message); if (e.code === "invalid_key" || e.code === "quota" || e.code === "no_key" || e.code === "api_disabled") break; }
+        }
+        setStatus(out.join(" | "));
+        commit("همگام‌سازی تمام شد");
+      } else if (kind === "test-worker") {
+        const r = await CCC.api.workerSession(state.api.workerUrl);
+        setStatus(r.connected ? "Worker وصل است و OAuth فعال است." : "Worker پاسخ داد اما OAuth هنوز وصل نیست.");
+      }
+    } catch (e) {
+      setStatus("✗ " + (e.message || "خطا"));
+    } finally { busy = false; D.save(state); }
+  }
+
+  document.addEventListener("click", (ev) => {
+    const el = ev.target.closest("[data-action]");
+    if (!el) return;
+    const a = el.dataset.action, v = el.dataset.val;
+
+    if (a === "go-channel") {
+      ui.ch = v; location.hash = "#analytics"; if (route() === "analytics") paint();
+    } else if (a === "go-analytics") { ui.ch = v; go("analytics"); }
+    else if (a === "go-content") { ui.ideaCh = v; go("content-lab"); }
+    else if (a === "set-period") { ui.period = Number(v); paint(); }
+    else if (a === "set-metric") { ui.metric = v; paint(); }
+    else if (a === "set-vtype") { ui.vtype = v; paint(); }
+    else if (a === "set-compcat") { ui.compCat = v; paint(); }
+    else if (a === "open-settings") { go("settings"); }
+    else if (a === "make-package") {
+      const idea = state.ideas.find((i) => i.id === v);
+      const ch = state.channels.find((c) => c.id === (idea && idea.channelId));
+      if (!idea || !ch) return toast("ایده پیدا نشد");
+      ui.pkgText = CCC.ui.packageFor(idea, ch);
+      ui.pkgId = idea.id;
+      paint();
+      toast("پکیج ساخته شد (پایین همان ایده)");
+    } else if (a === "idea-to-task") {
+      const idea = state.ideas.find((i) => i.id === v);
+      if (!idea) return;
+      const gate = E.assertWritable(state, idea.channelId);
+      if (!gate.ok && !idea.locked) return toast(gate.reason);
+      state.tasks.push({ id: "t" + Date.now(), channelId: idea.channelId, title: idea.topic.slice(0, 90), status: "IDEA", due: new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10), format: idea.format });
+      state.audit.push({ at: new Date().toISOString(), action: "idea-to-task", idea: idea.id, locked: !!idea.locked });
+      commit(idea.locked ? "کار فقط به‌صورت پیشنهاد ثبت شد (کانال قفل)" : "به تقویم اضافه شد");
+    } else if (a === "del-goal") {
+      const [cid, gid] = String(v).split("|");
+      const ch = state.channels.find((c) => c.id === cid);
+      if (!ch) return;
+      ch.goals = (ch.goals || []).filter((g) => g.id !== gid);
+      commit("هدف حذف شد");
+    } else if (a === "gen-prompt") {
+      const out = CCC.prompts.build({ state, channelId: ui.prompt.channelId, taskKey: ui.prompt.taskKey, modeKey: ui.prompt.modeKey, tool: ui.prompt.tool });
+      ui.promptOut = out.text;
+      ui.promptMeta = out;
+      paint();
+      toast(out.modeDowngraded ? "کانال قفل است: حالت اجرا به تحقیق تنزل شد" : "پرامپت ساخته شد");
+    } else if (a === "copy-el") {
+      const t = document.querySelector(v);
+      if (!t) return;
+      copyText(t.value != null ? t.value : t.textContent, "کپی شد");
+    } else if (a === "copy-text") {
+      copyText(el.dataset.text || "", "پیام کپی شد — قبل از ارسال شخصی‌سازی کن");
+    } else if (a === "copy-pkg") {
+      copyText(ui.pkgText || "", "پکیج کپی شد");
+    } else if (a === "download-pkg") {
+      download("content-package.md", ui.pkgText || "");
+    } else if (a === "download-report") {
+      download("creator-command-center-report.md", CCC.ui.buildReport(state));
+    } else if (a === "download-csv") {
+      const rows = [["channel", "title", "type", "publishedAt", "views", "likes", "comments", "watchHours", "avgViewPct", "ctr"]];
+      state.channels.forEach((ch) => (ch.videos || []).forEach((vid) => rows.push([ch.brand, '"' + vid.title.replace(/"/g, '""') + '"', vid.type, vid.publishedAt, vid.views, vid.likes, vid.comments, vid.watchHours, vid.avgViewPct, vid.ctr == null ? "" : vid.ctr])));
+      download("videos.csv", rows.map((r) => r.join(",")).join("\n"), "text/csv;charset=utf-8");
+    } else if (a === "test-key" || a === "sync-all" || a === "test-worker") {
+      runApi(a);
+    } else if (a === "export-json") {
+      const safe = JSON.parse(JSON.stringify(state));
+      if (safe.api) { safe.api.dataApiKey = ""; }
+      download("ccc-state.json", JSON.stringify(safe, null, 2), "application/json");
+      toast("خروجی گرفته شد");
+    } else if (a === "reset-data") {
+      if (!confirm("همهٔ تغییرات محلی پاک و دادهٔ نمایشی بازگردانی شود؟")) return;
+      state = D.reset();
+      paint(); toast("بازگشت به دادهٔ نمایشی");
+    } else if (a === "comp-help") {
+      toast("برای رقیب واقعی: Worker را مستقر کن و از مسیر /api/public/channel استفاده کن؛ عدد حدسی ممنوع.");
+    }
+  });
+
+  document.addEventListener("change", (ev) => {
+    const t = ev.target;
+    if (t.dataset.change === "ch") { ui.ch = t.value; paint(); }
+    else if (t.dataset.change === "ideaCh") { ui.ideaCh = t.value; paint(); }
+    else if (t.dataset.change === "growthCh") { ui.growthCh = t.value; paint(); }
+    else if (t.dataset.change === "set-country") { state.profile.country = t.value; commit("کشور ذخیره شد"); }
+    else if (t.dataset.change === "set-capacity") { state.profile.capacityPerWeek = Math.max(0, Math.min(21, Number(t.value) || 0)); commit(); }
+    else if (t.dataset.change === "set-key") { state.api.dataApiKey = t.value.trim(); D.save(state); toast("کلید ذخیره شد (فقط در این مرورگر)"); }
+    else if (t.dataset.change === "set-worker") { state.api.workerUrl = t.value.trim(); D.save(state); }
+    else if (t.dataset.change === "import-csv") {
+      const f = t.files && t.files[0]; if (!f) return;
+      const cid = (document.getElementById("csvCh") || {}).value || "pianova";
+      const rd = new FileReader();
+      rd.onload = () => {
+        const r = CCC.api.importCsv(state, cid, String(rd.result));
+        if (r.error) { setStatus("✗ " + r.error); return toast(r.error); }
+        setStatus("CSV وارد شد: " + r.matched + " ویدیو تطبیق، " + r.added + " جدید، " + r.skipped + " ردیف ردشده." + (r.totals.ctr != null ? " CTR وزنی: " + r.totals.ctr + "%" : ""));
+        commit("CSV وارد شد");
+      };
+      rd.readAsText(f);
+    }
+    else if (t.dataset.change === "p-tool") { ui.prompt.tool = t.value; paint(); }
+    else if (t.dataset.change === "p-ch") { ui.prompt.channelId = t.value; paint(); }
+    else if (t.dataset.change === "p-task") { ui.prompt.taskKey = t.value; paint(); }
+    else if (t.dataset.change === "p-mode") { ui.prompt.modeKey = t.value; paint(); }
+    else if (t.dataset.change === "import-json") {
+      const f = t.files && t.files[0];
+      if (!f) return;
+      const rd = new FileReader();
+      rd.onload = () => {
+        try {
+          const s = JSON.parse(String(rd.result));
+          if (!s || !Array.isArray(s.channels)) throw new Error("ساختار نامعتبر");
+          s.channels.forEach((c) => { if (c.id === "alibaghbani") c.locked = true; });
+          state = Object.assign(D.initialState(), s);
+          state.audit = (state.audit || []).concat([{ at: new Date().toISOString(), action: "import-json" }]);
+          commit("داده وارد شد");
+        } catch (e) { toast("فایل معتبر نیست: " + e.message); }
+      };
+      rd.readAsText(f);
+    } else if (t.dataset.rule) {
+      const r = state.alertRules.find((x) => x.id === t.dataset.rule);
+      if (r) { r.on = t.checked; commit(); }
+    } else if (t.dataset.weight) {
+      state.weights[t.dataset.weight] = Number(t.value) || 0;
+      commit();
+    } else if (t.dataset.taskStatus) {
+      const task = state.tasks.find((x) => x.id === t.dataset.taskStatus);
+      if (!task) return;
+      const lockedCh = state.channels.find((c) => c.id === task.channelId && c.locked);
+      if (lockedCh && ["PRODUCTION", "EDITING", "SCHEDULED", "PUBLISHED"].includes(t.value)) return toast("کانال قفل است: این وضعیت مجاز نیست");
+      task.status = t.value;
+      commit("وضعیت به‌روز شد");
+    }
+  });
+
+  document.addEventListener("submit", (ev) => {
+    const f = ev.target;
+    if (!f.dataset.form) return;
+    ev.preventDefault();
+    const fd = new FormData(f);
+    if (f.dataset.form === "add-goal") {
+      const ch = state.channels.find((c) => c.id === fd.get("channelId"));
+      const target = Number(fd.get("target"));
+      if (!ch) return;
+      if (!(target > 0)) return toast("مقدار هدف باید عدد مثبت باشد");
+      ch.goals = ch.goals || [];
+      ch.goals.push({ id: ch.id + "-g" + Date.now(), type: String(fd.get("type")), target, createdAt: new Date().toISOString().slice(0, 10) });
+      commit("هدف اضافه شد");
+    } else if (f.dataset.form === "add-task") {
+      const cid = String(fd.get("channelId"));
+      const title = String(fd.get("title") || "").trim();
+      const status = String(fd.get("status") || "IDEA");
+      const due = String(fd.get("due") || new Date().toISOString().slice(0, 10));
+      if (!title) return toast("عنوان لازم است");
+      if (isLocked(cid) && ["PRODUCTION", "EDITING", "SCHEDULED", "PUBLISHED"].includes(status)) return toast("کانال قفل است: این وضعیت مجاز نیست");
+      state.tasks.push({ id: "t" + Date.now(), channelId: cid, title, status, due, format: "long" });
+      commit("کار اضافه شد");
+    } else if (f.dataset.form === "add-competitor") {
+      const name = String(fd.get("name") || "").trim();
+      const url = String(fd.get("url") || "").trim();
+      if (!name && !url) return toast("نام یا لینک لازم است");
+      state.competitors.push({ id: "c" + Date.now(), name: name || url, url, category: String(fd.get("category")), isDemo: false, pending: true, subs: null, totalViews: null, videos: null, medianViews: null, topics: [], outliers: [], note: "در انتظار داده عمومی/ورود دستی" });
+      commit("رقیب ثبت شد — هنوز داده ندارد");
+    }
+  });
+
+  window.addEventListener("hashchange", paint);
+  window.addEventListener("beforeunload", () => D.save(state));
+
+  paint();
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+})(window);
