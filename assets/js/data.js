@@ -215,7 +215,7 @@
         schedule: c.schedule, seo: c.seo,
         metrics: m,
         series,
-        videos: makeVideos(c, 1000 + idx * 37),
+        videos: (() => { const vs = makeVideos(c, 1000 + idx * 37); const t = vs.reduce((a, v) => a + (v.views || 0), 0); if (m.totalViews < t) m.totalViews = Math.round(t * 1.15); return vs; })(),
         monetization: c.monetization,
         reliability: { all: "demo" },
         connected: false,
