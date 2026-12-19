@@ -31,15 +31,21 @@
 
 نگه‌داشت مخاطب (avg view %) هم اگر ستونش در CSV باشد وارد می‌شود. بازدید ۲۸ روز دقیق نیاز به Analytics API دارد (گام ۳)؛ تا آن موقع عدد نمایشی/محاسبه‌ای با برچسب «نمایشی» می‌ماند.
 
-## گام ۳ (اختیاری) — OAuth و Analytics API
-فقط اگر می‌خواهی بازدید ۲۸ روز، ساعت تماشا و درآمد خودکار بیاید. نیاز به Cloudflare و حساب مالک کانال دارد و در این نسخه آزمایش‌نشده است؛ اگر جایی شکست خورد همان‌جا را گزارش کن.
+## گام ۳ (اختیاری) — اتصال Google داخل مرورگر (بدون سرور)
+برای بازدید ۲۸ روز، ساعت تماشا ۳۶۵ روزه، مشترک خالص و نمودار ۹۰ روزه. نیازی به Cloudflare/Worker و client secret نیست. این بخش بدون حساب مالک کانال قابل آزمایش نبود؛ اگر جایی شکست خورد پیام خطا را گزارش کن.
 
-1. حساب Cloudflare: https://dash.cloudflare.com/sign-up
-2. در Google Cloud، YouTube Analytics API را فعال کن: https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com
-3. https://console.cloud.google.com/apis/credentials/consent ← External ← scopeها را اضافه کن (`yt-analytics.readonly`, `youtube.readonly`) ← حساب خودت را Test user کن. توجه: در حالت Testing، توکن حدود ۷ روزه منقضی می‌شود.
-4. OAuth client ID از نوع Web application بساز؛ Redirect URI: `https://<نام-worker>.workers.dev/auth/callback`.
-5. در پوشهٔ `backend`، دستورات `docs/SETUP.md` را اجرا کن (`wrangler d1 create`, `wrangler secret put ...`, `wrangler deploy`).
-6. آدرس Worker را در اپ (گام ۳ تنظیمات) وارد کن و «آزمایش اتصال» بزن.
+1. YouTube Analytics API را فعال کن: https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com (و YouTube Data API v3 قبلاً فعال شده).
+2. صفحهٔ رضایت: https://console.cloud.google.com/apis/credentials/consent ← External ← نام برنامه و ایمیل ← در Test users ایمیل خودت (مالک کانال) را اضافه کن.
+3. https://console.cloud.google.com/apis/credentials ← Create credentials ← OAuth client ID ← Web application.
+4. در Authorized JavaScript origins آدرس سایت را بنویس (فقط مبدأ، بدون مسیر)، مثلاً `https://tikyoutube.pplx.app`. Redirect URI لازم نیست.
+5. Client ID را در اپ (تنظیمات ← گام ۳) وارد کن و «اتصال Google» را بزن. هشدار «برنامه تأیید نشده» در حالت Testing طبیعی است: Advanced ← Continue.
+6. هر بار توکن یک ساعت اعتبار دارد؛ بعد از آن دوباره دکمه را بزن. کلید و توکن فقط در localStorage مرورگر می‌مانند؛ «پاک‌کردن کلید و توکن» همه را حذف می‌کند.
+
+CTR و Impressions در YouTube Analytics API برای این استفاده در دسترس نیست؛ همان CSV گام ۲ می‌ماند.
+
+## انتشار روی GitHub Pages
+1. مخزن را بساز و Pages را روی شاخهٔ main و پوشهٔ root فعال کن: https://docs.github.com/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site
+2. نسخهٔ Cloudflare Pages (اختیاری): https://dash.cloudflare.com ← Workers & Pages ← Create ← Pages ← Connect to Git ← مخزن را انتخاب کن ← Build command خالی، Output directory = `/`.
 
 ## نکات امنیتی
 - کلید API فقط در مرورگر خودت ذخیره می‌شود و در «خروجی JSON» حذف می‌شود.

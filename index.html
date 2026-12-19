@@ -23,24 +23,25 @@
   <div class="topmeta">
     <span id="modeBadge" class="badge badge-demo">داده نمایشی</span>
     <span id="updatedAt" class="muted small">—</span>
+    <button class="btn btn-ghost" id="themeBtn" data-action="toggle-theme">تم پیشرفته</button>
     <button class="btn btn-ghost" data-action="open-settings">تنظیمات</button>
   </div>
 </header>
 
 <div class="shell">
   <nav class="sidenav" aria-label="ناوبری اصلی">
-    <a href="#overview" data-nav="overview">نمای کلی</a>
+    <a href="#overview" data-nav="overview" data-s="1">خانه / نمای کلی</a>
     <a href="#channels" data-nav="channels">کانال‌های من</a>
     <a href="#analytics" data-nav="analytics">تحلیل‌ها</a>
-    <a href="#competitors" data-nav="competitors">رقبا</a>
+    <a href="#competitors" data-nav="competitors" data-s="1">رقبا</a>
     <a href="#content-lab" data-nav="content-lab">آزمایشگاه محتوا</a>
-    <a href="#growth" data-nav="growth">مسیر رشد</a>
+    <a href="#growth" data-nav="growth" data-s="1">مسیر رشد</a>
     <a href="#monetization" data-nav="monetization">درآمد</a>
     <a href="#network" data-nav="network">شبکه و همکاری</a>
     <a href="#calendar" data-nav="calendar">تقویم محتوا</a>
     <a href="#ai-studio" data-nav="ai-studio">استودیوی هوش مصنوعی</a>
     <a href="#reports" data-nav="reports">گزارش‌ها</a>
-    <a href="#settings" data-nav="settings">تنظیمات</a>
+    <a href="#settings" data-nav="settings" data-s="1">تنظیمات</a>
   </nav>
 
   <main id="view" tabindex="-1">
@@ -69,6 +70,7 @@
 <script src="assets/js/charts.js"></script>
 <script src="assets/js/prompts.js"></script>
 <script src="assets/js/ui.js"></script>
+<script src="assets/js/simple.js"></script>
 <script src="assets/js/main.js"></script>
 </body>
 </html>

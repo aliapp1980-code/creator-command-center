@@ -400,3 +400,10 @@ cd backend && wrangler d1 execute ccc --file=schema.sql --remote && wrangler dep
 | ۲۰۲۶-۱۲-۱۹ | نسخهٔ ۰٫۱: فرانت ۱۲ نما، موتور، Worker، مستندات، استقرار | Computer |
 |  |  |  |
 | ۲۰۲۶-۱۲-۱۹ | نسخهٔ ۰٫۲: `api.js` (Data API با کلید، خطاهای فارسی، سهمیه)، ورود CSV برای CTR/Impressions، تست Worker، `tests/smoke.mjs` (۳۴ بررسی پاس)، `docs/GUIDE_FA.md`، SW شبکه‌اول، حذف کلید از خروجی JSON. تست‌شده: کلید نامعتبر + CORS روی Google واقعی. تست‌نشده: کلید معتبر، سهمیه واقعی، OAuth/Worker | Computer |
+
+## تغییرات v0.3
+- تم ساده (پیش‌فرض) و پیشرفته؛ `state.profile.theme`؛ فایل `assets/js/simple.js`.
+- کشف رقبای هم‌نیچ با search.list (≈۱۱۰ واحد سهمیه) و امتیازدهی؛ ذخیره در `state.competitors` با `forChannel`.
+- OAuth مرورگری (Google Identity Services) و YouTube Analytics v2 در `api.js` (آزمایش‌نشده با حساب واقعی؛ فقط mock).
+- موتور پیشنهاد واقع‌گرایانه با برچسب اطمینان و حداقل ۵ ویدیو.
+- تست: `node tests/smoke.mjs` ← ۶۳ مورد.

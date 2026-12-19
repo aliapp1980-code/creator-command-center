@@ -4,7 +4,9 @@
   const CCC = global.CCC, E = CCC.engine, D = CCC.data;
 
   let state = D.load();
-  const ui = { period: 28, metric: "views", vtype: "all", compCat: "all", ideaCh: "pianova", growthCh: "pianova", prompt: { tool: "hark", taskKey: "competitor_research", modeKey: "research", channelId: "pianova" } };
+  state.profile = state.profile || {}; state.api = state.api || {}; state.api.niche = state.api.niche || {};
+  if (!state.profile.theme) state.profile.theme = "simple";
+  const ui = { sch: "pianova", period: 28, metric: "views", vtype: "all", compCat: "all", ideaCh: "pianova", growthCh: "pianova", prompt: { tool: "hark", taskKey: "competitor_research", modeKey: "research", channelId: "pianova" } };
   const view = document.getElementById("view");
 
   const toast = (msg) => {
@@ -17,14 +19,19 @@
 
   function route() {
     const r = (location.hash || "#overview").slice(1);
+    if (state.profile.theme !== "pro") return ["growth", "competitors", "settings"].includes(r) ? r : "overview";
     return ["overview", "channels", "analytics", "competitors", "content-lab", "growth", "monetization", "network", "calendar", "ai-studio", "reports", "settings"].includes(r) ? r : "overview";
   }
   function paint() {
     const r = route();
     document.querySelectorAll(".sidenav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === r));
     view.innerHTML = CCC.ui.render(state, r, ui);
-    document.getElementById("modeBadge").className = "badge " + (state.mode === "demo" ? "badge-demo" : "badge-live");
-    document.getElementById("modeBadge").textContent = state.mode === "demo" ? "داده نمایشی" : "داده متصل";
+    const simple = state.profile.theme !== "pro";
+    document.body.classList.toggle("t-simple", simple);
+    const nReal = state.channels.filter((c) => c.reliability && c.reliability.public === "api").length;
+    document.getElementById("modeBadge").className = "badge " + (nReal ? "badge-live" : "badge-demo");
+    document.getElementById("modeBadge").textContent = nReal ? "داده واقعی: " + nReal + " از " + state.channels.length : "داده نمایشی";
+    const tb = document.getElementById("themeBtn"); if (tb) tb.textContent = simple ? "تم پیشرفته" : "تم ساده";
     document.getElementById("updatedAt").textContent = "آخرین به‌روزرسانی: " + E.dateFa(state.api.lastSync || state.createdAt);
     window.scrollTo({ top: 0, behavior: "auto" });
   }
@@ -82,6 +89,21 @@
         }
         setStatus(out.join(" | "));
         commit("همگام‌سازی تمام شد");
+      } else if (kind === "discover") {
+        const ch = state.channels.find((c) => c.id === ui.sch) || state.channels[0];
+        const q = (document.getElementById("nicheQ") || {}).value || CCC.simple.niceQuery(state, ch);
+        if (!confirm("جست‌وجوی رقبا حدود ۱۱۰ واحد از سهمیهٔ روزانه (۱۰٬۰۰۰) مصرف می‌کند. ادامه؟")) { busy = false; return; }
+        setStatus("در حال جست‌وجو و سنجش کانال‌ها…");
+        const r = await CCC.api.discoverCompetitors(state, ch, q);
+        setStatus(r.picked.length ? r.found + " کانال پیدا شد؛ " + r.picked.length + " مورد برتر انتخاب شد." : "کانال مناسبی پیدا نشد؛ عبارت دیگری امتحان کن.");
+        commit();
+      } else if (kind === "connect-google") {
+        setStatus("در حال باز کردن ورود Google…");
+        const t = await CCC.api.requestToken(state.api.clientId);
+        state.api.oauth = { token: t.token, exp: t.exp };
+        const r = await CCC.api.ownerSync(state, t.token);
+        setStatus("آمار خصوصی «" + r.channel + "» خوانده شد: بازدید ۲۸ روز " + r.views28 + (r.hours365 != null ? "، ساعت ۳۶۵ روز " + r.hours365 : ""));
+        commit();
       } else if (kind === "test-worker") {
         const r = await CCC.api.workerSession(state.api.workerUrl);
         setStatus(r.connected ? "Worker وصل است و OAuth فعال است." : "Worker پاسخ داد اما OAuth هنوز وصل نیست.");
@@ -105,6 +127,12 @@
     else if (a === "set-vtype") { ui.vtype = v; paint(); }
     else if (a === "set-compcat") { ui.compCat = v; paint(); }
     else if (a === "open-settings") { go("settings"); }
+    else if (a === "simple-ch") { ui.sch = v; paint(); }
+    else if (a === "toggle-theme") { state.profile.theme = state.profile.theme === "pro" ? "simple" : "pro"; commit(state.profile.theme === "pro" ? "تم پیشرفته" : "تم ساده"); }
+    else if (a === "discover" || a === "connect-google" || a === "clear-keys") {
+      if (a === "clear-keys") { state.api.dataApiKey = ""; state.api.oauth = null; commit("کلید و توکن پاک شد"); }
+      else runApi(a);
+    }
     else if (a === "make-package") {
       const idea = state.ideas.find((i) => i.id === v);
       const ch = state.channels.find((c) => c.id === (idea && idea.channelId));
@@ -153,7 +181,7 @@
       runApi(a);
     } else if (a === "export-json") {
       const safe = JSON.parse(JSON.stringify(state));
-      if (safe.api) { safe.api.dataApiKey = ""; }
+      if (safe.api) { safe.api.dataApiKey = ""; safe.api.oauth = null; }
       download("ccc-state.json", JSON.stringify(safe, null, 2), "application/json");
       toast("خروجی گرفته شد");
     } else if (a === "reset-data") {
@@ -173,6 +201,8 @@
     else if (t.dataset.change === "set-country") { state.profile.country = t.value; commit("کشور ذخیره شد"); }
     else if (t.dataset.change === "set-capacity") { state.profile.capacityPerWeek = Math.max(0, Math.min(21, Number(t.value) || 0)); commit(); }
     else if (t.dataset.change === "set-key") { state.api.dataApiKey = t.value.trim(); D.save(state); toast("کلید ذخیره شد (فقط در این مرورگر)"); }
+    else if (t.dataset.change === "set-clientid") { state.api.clientId = t.value.trim(); D.save(state); toast("Client ID ذخیره شد"); }
+    else if (t.dataset.change === "set-niche") { state.api.niche[t.dataset.ch] = t.value.trim(); D.save(state); }
     else if (t.dataset.change === "set-worker") { state.api.workerUrl = t.value.trim(); D.save(state); }
     else if (t.dataset.change === "import-csv") {
       const f = t.files && t.files[0]; if (!f) return;

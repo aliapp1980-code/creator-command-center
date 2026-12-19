@@ -206,7 +206,7 @@
       '<div class="grid g2">' + state.competitors.flatMap((c) => (c.outliers || []).map((o) => {
         const ratio = o.median ? o.views / o.median : 0;
         const score = Math.round(E.clamp((Math.log2(ratio + 0.25) + 1) * 33, 0, 100));
-        return '<div class="card"><div class="row" style="justify-content:space-between"><span class="badge badge-demo">نمایشی</span><span class="badge badge-gold">آوتلایر ' + E.fmt1(ratio) + "×</span></div>" +
+        return '<div class="card"><div class="row" style="justify-content:space-between">' + (c.isDemo ? '<span class="badge badge-demo">نمایشی</span>' : '<span class="badge badge-live">عمومی</span>') + '<span class="badge badge-gold">آوتلایر ' + E.fmt1(ratio) + "×</span></div>" +
           '<h3 style="margin:8px 0 4px">' + esc(o.title) + "</h3>" +
           '<div class="small muted">' + esc(c.name) + " · " + E.fmt(o.views) + " بازدید / میانه " + E.fmt(o.median) + "</div>" +
           '<div class="row" style="margin-top:8px"><span class="label">Outlier Score</span><b>' + score + "</b></div>" +
@@ -524,9 +524,12 @@
       '<div class="grid g2" style="margin-top:8px"><div><label class="f" for="csvCh">کانال</label><select id="csvCh" data-change="csv-ch">' +
       state.channels.map((c) => '<option value="' + c.id + '">' + esc(c.brand) + "</option>").join("") + '</select></div>' +
       '<div><label class="f" for="csvFile">فایل CSV</label><input id="csvFile" type="file" accept=".csv,text/csv" data-change="import-csv"></div></div>' +
-      '<div class="divider"></div><h3 style="margin-bottom:6px">گام ۳ (اختیاری): Worker و OAuth</h3>' +
-      '<div class="grid g2"><div><label class="f" for="workerUrl">آدرس Worker</label><input id="workerUrl" dir="ltr" placeholder="https://xxx.workers.dev" value="' + esc(a.workerUrl || "") + '" data-change="set-worker"></div>' +
-      '<div style="align-self:end"><button class="btn" data-action="test-worker">آزمایش اتصال</button></div></div>' +
+
+      '<div class="divider"></div><h3 style="margin-bottom:6px">گام ۳ (اختیاری): اتصال Google برای آمار خصوصی</h3>' +
+      '<p class="hint">با OAuth Client ID خودت (بدون سرور و بدون secret) بازدید ۲۸ روز، ساعت پخش، مشترک خالص و نمودار ۹۰ روزه خوانده می‌شود. توکن یک ساعت اعتبار دارد و فقط در همین مرورگر می‌ماند. CTR/Impressions همچنان فقط CSV است.</p>' +
+      '<div class="grid g2" style="margin-top:8px"><div><label class="f" for="clientId">OAuth Client ID</label><input id="clientId" dir="ltr" placeholder="123-abc.apps.googleusercontent.com" value="' + esc(a.clientId || "") + '" data-change="set-clientid"></div>' +
+      '<div style="align-self:end" class="row"><button class="btn" data-action="connect-google">اتصال Google و خواندن آمار</button><button class="btn btn-ghost" data-action="clear-keys">پاک‌کردن کلید و توکن</button></div></div>' +
+      '<p class="hint" style="margin-top:6px">' + (a.oauth && a.oauth.exp > Date.now() ? "توکن فعال است." : "توکن فعال نیست.") + "</p>" +
       '<p class="small" id="apiStatus" role="status" style="margin-top:10px">' + esc(a.lastStatus || "") + "</p></section>";
   }
 
@@ -558,6 +561,7 @@
 
   function render(state, route, ui) {
     window.__cccState = state;
+    if (state.profile.theme !== "pro" && CCC.simple) return CCC.simple.render(state, route, ui);
     switch (route) {
       case "channels": return channelsView(state, ui);
       case "analytics": return analytics(state, ui);
@@ -574,5 +578,5 @@
     }
   }
 
-  CCC.ui = { render, packageFor, buildReport, STATUSES, STATUS_FA, GOAL_FA, GOAL_UNIT, esc };
+  CCC.ui = { connectCard, render, packageFor, buildReport, STATUSES, STATUS_FA, GOAL_FA, GOAL_UNIT, esc };
 })(window);

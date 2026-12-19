@@ -198,6 +198,139 @@
     return { matched, added, skipped, totals: { impressions: impSum || null, ctr: impSum ? ch.metrics.ctr : null } };
   }
 
+
+  /* ---------- کشف رقبای هم‌نیچ و انتخاب بهترین‌ها (فقط دادهٔ عمومی) ---------- */
+  const median = (a) => { const x = a.filter((v) => v != null && !Number.isNaN(v)).sort((p, q) => p - q); if (!x.length) return null; const m = x.length >> 1; return x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2; };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  /* هزینهٔ سهمیه ≈ 100 (search) + 1 + 2×تعداد کاندیدا */
+  async function discoverCompetitors(state, ch, query, opts) {
+    const key = state.api.dataApiKey;
+    const o = Object.assign({}, opts, { state });
+    const mine = new Set(state.channels.map((c) => c.channelId).filter(Boolean));
+    const sr = await call(key, "search", { part: "snippet", type: "channel", q: query, maxResults: "25", relevanceLanguage: "en" }, o);
+    const ids = Array.from(new Set((sr.items || []).map((i) => (i.snippet && i.snippet.channelId) || (i.id && i.id.channelId)).filter((id) => id && !mine.has(id))));
+    if (!ids.length) return { found: 0, picked: [] };
+    const cr = await call(key, "channels", { part: "snippet,statistics,contentDetails", id: ids.slice(0, 50).join(",") }, o);
+    const mySubs = (ch.metrics.subs != null ? ch.metrics.subs : ch.metrics.subsEnd) || 0;
+    let cands = (cr.items || []).map((it) => {
+      const st = it.statistics || {};
+      return { id: it.id, name: it.snippet.title, handle: it.snippet.customUrl || "", created: (it.snippet.publishedAt || "").slice(0, 10), subs: st.hiddenSubscriberCount ? null : Number(st.subscriberCount || 0), totalViews: Number(st.viewCount || 0), videos: Number(st.videoCount || 0), uploads: it.contentDetails && it.contentDetails.relatedPlaylists && it.contentDetails.relatedPlaylists.uploads };
+    }).filter((c) => c.subs != null && c.videos >= 5 && c.uploads);
+    const lo = Math.max(50, mySubs * 0.2), hi = Math.max(5000, mySubs * 15);
+    let near = cands.filter((c) => c.subs >= lo && c.subs <= hi);
+    if (near.length < 3) near = cands;
+    near.sort((a, b) => Math.abs(Math.log((a.subs + 50) / (mySubs + 50))) - Math.abs(Math.log((b.subs + 50) / (mySubs + 50))));
+    const pick = near.slice(0, 6);
+    const out = [];
+    for (const c of pick) {
+      let vids = [];
+      try { vids = await recentVideos(key, c.uploads, 15, o); } catch (e) { if (e.code === "quota" || e.code === "invalid_key") throw e; }
+      const views = vids.map((v) => v.views).filter((x) => x != null);
+      const med = median(views);
+      if (med == null) continue;
+      const now = Date.now();
+      const in90 = vids.filter((v) => v.publishedAt && now - Date.parse(v.publishedAt) <= 90 * 864e5);
+      const cadence = +(in90.length / 12.86).toFixed(2);
+      const shorts = vids.filter((v) => v.type === "short");
+      const longs = vids.filter((v) => v.type === "long");
+      const top = vids.slice().sort((a, b) => (b.views || 0) - (a.views || 0))[0];
+      const ratio = med / Math.max(c.subs, 100);
+      const score = Math.round(70 * clamp(ratio / 1.5, 0, 1) + 30 * clamp(cadence / 2, 0, 1));
+      const ageM = c.created ? (now - Date.parse(c.created)) / (30.4 * 864e5) : 99;
+      const category = c.subs > mySubs * 5 && c.subs > 5000 ? "reference" : ageM <= 36 ? "emerging" : "direct";
+      out.push({
+        id: "r-" + c.id, isDemo: false, pending: false, forChannel: ch.id, channelId: c.id, source: "api", fetchedAt: new Date().toISOString(),
+        name: c.name, url: "https://www.youtube.com/channel/" + c.id, category, subs: c.subs, totalViews: c.totalViews, videos: c.videos, created: c.created,
+        uploads30: in90.length ? Math.round(in90.length / 3) : 0, cadencePerWeek: cadence, medianViews: Math.round(med), avgViews: Math.round(views.reduce((a, b) => a + b, 0) / views.length),
+        shortsShare: vids.length ? Math.round((shorts.length / vids.length) * 100) : 0,
+        medianLongSec: median(longs.map((v) => v.durationSec)), medianShortViews: median(shorts.map((v) => v.views)), medianLongViews: median(longs.map((v) => v.views)),
+        score, ratio: +ratio.toFixed(2), topics: [],
+        topVideo: top ? { id: top.id, title: top.title, views: top.views, type: top.type, durationSec: top.durationSec, titleLen: top.title.length } : null,
+        outliers: vids.filter((v) => v.views >= med * 2.5).slice(0, 2).map((v) => ({ title: v.title, views: v.views, median: Math.round(med) })),
+        note: "دادهٔ عمومی API؛ نمونه = ۱۵ ویدیوی اخیر",
+      });
+    }
+    out.sort((a, b) => b.score - a.score);
+    const best = out.slice(0, 5);
+    state.competitors = state.competitors.filter((c) => c.forChannel !== ch.id).concat(best);
+    state.audit.push({ at: new Date().toISOString(), action: "discover", channel: ch.id, q: query, found: ids.length, kept: best.length });
+    return { found: ids.length, picked: best };
+  }
+
+  /* ---------- OAuth در مرورگر (Google Identity Services؛ بدون سرور و بدون client secret) ---------- */
+  const SCOPES = "https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/youtube.readonly";
+  function loadGsi() {
+    return new Promise((res, rej) => {
+      if (global.google && global.google.accounts && global.google.accounts.oauth2) return res();
+      const s = global.document.createElement("script");
+      s.src = "https://accounts.google.com/gsi/client"; s.async = true;
+      s.onload = () => res(); s.onerror = () => rej(err("network", "اسکریپت ورود Google بارگذاری نشد (اینترنت/فیلتر)."));
+      global.document.head.appendChild(s);
+    });
+  }
+  async function requestToken(clientId) {
+    if (!clientId) throw err("no_client", "ابتدا OAuth Client ID را وارد کن.");
+    await loadGsi();
+    return new Promise((res, rej) => {
+      const tc = global.google.accounts.oauth2.initTokenClient({
+        client_id: clientId, scope: SCOPES,
+        callback: (r) => (r.error ? rej(err("oauth", "ورود ناموفق: " + (r.error_description || r.error))) : res({ token: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3600) * 1000 - 60000 })),
+        error_callback: (e) => rej(err("oauth", "پنجرهٔ ورود بسته شد یا مسدود است (" + ((e && e.type) || "popup") + ").")),
+      });
+      tc.requestAccessToken({ prompt: "" });
+    });
+  }
+  async function bearer(url, token, opts) {
+    const f = (opts && opts.fetch) || global.fetch;
+    let res;
+    try { res = await f(url, { headers: { Authorization: "Bearer " + token } }); } catch (e) { throw err("network", "ارتباط برقرار نشد."); }
+    let body = null; try { body = await res.json(); } catch (e) {}
+    if (res.status === 401) throw err("token_expired", "توکن منقضی شده؛ دوباره «اتصال Google» را بزن.");
+    if (!res.ok) throw classify(res.status, body);
+    return body || {};
+  }
+  const ymd = (d) => new Date(d).toISOString().slice(0, 10);
+  const rep = (token, q, opts) => bearer("https://youtubeanalytics.googleapis.com/v2/reports?" + new URLSearchParams(Object.assign({ ids: "channel==MINE" }, q)).toString(), token, opts);
+
+  /* کانال انتخاب‌شده در پنجرهٔ ورود را با فهرست اپ تطبیق می‌دهد و آمار خصوصی را می‌خواند */
+  async function ownerSync(state, token, opts) {
+    const me = await bearer("https://www.googleapis.com/youtube/v3/channels?part=id,snippet,statistics&mine=true", token, opts);
+    const it = (me.items || [])[0];
+    if (!it) throw err("not_found", "کانالی برای این حساب پیدا نشد.");
+    const cu = (it.snippet.customUrl || "").toLowerCase();
+    const ch = state.channels.find((c) => c.channelId === it.id) || state.channels.find((c) => cu && c.handle && c.handle.toLowerCase() === (cu.startsWith("@") ? cu : "@" + cu));
+    if (!ch) throw err("no_match", "کانال «" + it.snippet.title + "» در فهرست چهار کانال نیست.");
+    ch.channelId = it.id;
+    const end = new Date(Date.now() - 2 * 864e5); // دادهٔ Analytics معمولاً ۲–۳ روز تأخیر دارد
+    const r28 = await rep(token, { startDate: ymd(end - 27 * 864e5), endDate: ymd(end), metrics: "views,estimatedMinutesWatched,subscribersGained,subscribersLost,averageViewDuration,averageViewPercentage" }, opts);
+    const row = (r28.rows || [])[0] || [];
+    const m = ch.metrics;
+    if (row.length) { m.views28 = row[0]; m.netSubs28 = row[2] - row[3]; m.avgViewDuration = row[4]; m.avgViewPct = row[5]; }
+    try {
+      const r365 = await rep(token, { startDate: ymd(end - 364 * 864e5), endDate: ymd(end), metrics: "estimatedMinutesWatched" }, opts);
+      if (r365.rows && r365.rows[0]) m.hours365 = +(r365.rows[0][0] / 60).toFixed(1);
+    } catch (e) { /* ساعت ۳۶۵ روزه ناموفق: همان مقدار قبلی می‌ماند */ }
+    try {
+      const rd = await rep(token, { startDate: ymd(end - 89 * 864e5), endDate: ymd(end), dimensions: "day", sort: "day", metrics: "views,estimatedMinutesWatched,subscribersGained,subscribersLost" }, opts);
+      const rows = rd.rows || [];
+      if (rows.length) {
+        const net = rows.map((r) => r[3] - r[4]);
+        const cur = it.statistics && !it.statistics.hiddenSubscriberCount ? Number(it.statistics.subscriberCount) : m.subs;
+        const subs = []; let acc = cur;
+        for (let i = rows.length - 1; i >= 0; i--) { subs[i] = acc; acc -= net[i]; }
+        ch.series = Object.assign({}, ch.series, { dates: rows.map((r) => r[0]), views: rows.map((r) => r[1]), hours: rows.map((r) => +(r[2] / 60).toFixed(2)), subs });
+      }
+    } catch (e) {}
+    try {
+      const rs = await rep(token, { startDate: ymd(end - 89 * 864e5), endDate: ymd(end), dimensions: "creatorContentType", metrics: "views" }, opts);
+      const sh = (rs.rows || []).find((r) => /short/i.test(r[0]));
+      if (sh) m.shorts90 = sh[1];
+    } catch (e) {}
+    ch.reliability = Object.assign({}, ch.reliability, { all: "mixed", analytics: "oauth", syncedAt: new Date().toISOString() });
+    state.api.analyticsConnected = true; state.api.lastSync = new Date().toISOString();
+    return { channel: ch.brand, views28: m.views28, hours365: m.hours365 };
+  }
+
   /* ---------- Worker اختیاری (برای OAuth/Analytics) ---------- */
   async function workerGet(base, path, opts) {
     const f = (opts && opts.fetch) || global.fetch;
@@ -212,5 +345,5 @@
   }
   const workerSession = (base, opts) => workerGet(base, "/api/session", opts);
 
-  CCC.api = { classify, call, isoSec, testKey, channelPublic, recentVideos, syncChannel, parseCsv, importCsv, workerSession, workerGet, COST };
+  CCC.api = { discoverCompetitors, requestToken, ownerSync, median, classify, call, isoSec, testKey, channelPublic, recentVideos, syncChannel, parseCsv, importCsv, workerSession, workerGet, COST };
 })(typeof window !== "undefined" ? window : globalThis);
