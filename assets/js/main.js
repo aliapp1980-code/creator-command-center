@@ -126,8 +126,15 @@
         setStatus("آمار خصوصی «" + r.channel + "» خوانده شد: بازدید ۲۸ روز " + r.views28 + (r.hours365 != null ? "، ساعت ۳۶۵ روز " + r.hours365 : ""));
         commit();
       } else if (kind === "test-worker") {
-        const r = await CCC.api.workerSession(state.api.workerUrl);
-        setStatus(r.connected ? "Worker وصل است و OAuth فعال است." : "Worker پاسخ داد اما OAuth هنوز وصل نیست.");
+        const r = await CCC.api.workerFetch(state, "/api/session");
+        setStatus("Worker پاسخ داد؛ کلید/Client ثبت‌شده: " + (r.configured.ytKey ? "کلید YouTube بله" : "کلید YouTube خیر") + "، " + (r.configured.client ? "Client بله" : "Client خیر") + "؛ Google " + (r.connected ? "وصل است (تمدید دائمی فعال)." : "هنوز وصل نیست."));
+      } else if (kind === "worker-token") {
+        setStatus("در حال گرفتن توکن تازه از Worker…");
+        const t = await CCC.api.workerToken(state);
+        state.api.oauth = { token: t.token, exp: t.exp }; D.setSecret("oauth", state.api.oauth);
+        const r = await CCC.api.ownerSync(state, t.token);
+        setStatus("آمار خصوصی «" + r.channel + "» از طریق Worker خوانده شد: بازدید ۲۸ روز " + r.views28);
+        commit();
       }
     } catch (e) {
       setStatus("✗ " + (e.message || "خطا"));
@@ -169,7 +176,9 @@
       commit("به تقویم اضافه شد");
     }
     else if (a === "discover" || a === "connect-google" || a === "clear-keys") {
-      if (a === "clear-keys") { D.clearSecrets(); state.api.dataApiKey = ""; state.api.oauth = null; state.api.aiKey = ""; state.api.clientId = ""; commit("کلید و توکن پاک شد"); }
+      if (a === "worker-connect") { const w = (state.api.workerUrl || "").replace(/\/+$/, ""); if (w && state.api.appToken) window.open(w + "/auth/start?t=" + encodeURIComponent(state.api.appToken), "_blank", "noopener"); else toast("ابتدا آدرس Worker و APP_TOKEN را وارد کن"); }
+      else if (a === "worker-setup") { const w = (state.api.workerUrl || "").replace(/\/+$/, ""); if (w) window.open(w + "/setup", "_blank", "noopener"); }
+      else if (a === "clear-keys") { state.api.appToken = ""; D.clearSecrets(); state.api.dataApiKey = ""; state.api.oauth = null; state.api.aiKey = ""; state.api.clientId = ""; commit("کلید و توکن پاک شد"); }
       else runApi(a);
     }
     else if (a === "make-package") {
@@ -216,11 +225,11 @@
       const rows = [["channel", "title", "type", "publishedAt", "views", "likes", "comments", "watchHours", "avgViewPct", "ctr"]];
       state.channels.forEach((ch) => (ch.videos || []).forEach((vid) => rows.push([ch.brand, '"' + vid.title.replace(/"/g, '""') + '"', vid.type, vid.publishedAt, vid.views, vid.likes, vid.comments, vid.watchHours, vid.avgViewPct, vid.ctr == null ? "" : vid.ctr])));
       download("videos.csv", rows.map((r) => r.join(",")).join("\n"), "text/csv;charset=utf-8");
-    } else if (a === "test-key" || a === "sync-all" || a === "test-worker") {
+    } else if (a === "test-key" || a === "sync-all" || a === "test-worker" || a === "worker-token") {
       runApi(a);
     } else if (a === "export-json") {
       const safe = JSON.parse(JSON.stringify(state));
-      if (safe.api) { safe.api.dataApiKey = ""; safe.api.oauth = null; }
+      if (safe.api) { safe.api.dataApiKey = ""; safe.api.oauth = null; safe.api.appToken = ""; safe.api.aiKey = ""; }
       download("ccc-state.json", JSON.stringify(safe, null, 2), "application/json");
       toast("خروجی گرفته شد");
     } else if (a === "reset-data") {
@@ -249,6 +258,7 @@
     }
     else if (t.dataset.change === "plan-tz") { state.profile.audienceTz = t.value === "" ? null : Math.max(-12, Math.min(14, Number(t.value) || 0)); commit(); }
     else if (t.dataset.change === "set-niche") { state.api.niche[t.dataset.ch] = t.value.trim(); D.save(state); }
+    else if (t.dataset.change === "set-apptoken") { state.api.appToken = t.value.trim(); D.setSecret("appToken", state.api.appToken); D.save(state); toast("APP_TOKEN ذخیره شد (فقط در این مرورگر)"); }
     else if (t.dataset.change === "set-worker") { state.api.workerUrl = t.value.trim(); D.save(state); }
     else if (t.dataset.change === "import-csv") {
       const f = t.files && t.files[0]; if (!f) return;
@@ -336,10 +346,20 @@
   /* به‌روزرسانی خودکار: با باز شدن برنامه و هر ۱۰ دقیقه (فقط وقتی تب دیده می‌شود) */
   let tokenTried = false;
   async function autoLive() {
-    if (busy || document.hidden || !state.api.dataApiKey) return;
+    if (busy || document.hidden || !CCC.api.hasData(state)) return;
     const last = state.api.lastSync ? Date.parse(state.api.lastSync) : 0;
     if (Date.now() - last < 10 * 60 * 1000) return;
     await runApi("sync-all");
+  }
+  async function workerRenew() {
+    if (busy || !CCC.api.workerReady(state)) return;
+    const o = state.api.oauth;
+    if (o && o.exp > Date.now() + 120000) return;
+    try {
+      const t = await CCC.api.workerToken(state);
+      state.api.oauth = { token: t.token, exp: t.exp }; D.setSecret("oauth", state.api.oauth);
+      await CCC.api.ownerSync(state, t.token); commit("آمار خصوصی با تمدید خودکار Worker تازه شد");
+    } catch (e) { if (e.code !== "not_connected") { state.api.lastStatus = e.message; D.save(state); } }
   }
   async function silentToken() {
     const o = state.api.oauth;
@@ -352,6 +372,8 @@
     } catch (e) { state.api.lastStatus = "تمدید خودکار توکن Google ممکن نشد؛ در تنظیمات «اتصال Google» را یک بار بزن."; D.save(state); }
   }
   setTimeout(autoLive, 800);
+  setTimeout(workerRenew, 1800);
+  setInterval(workerRenew, 45 * 60 * 1000);
   setInterval(autoLive, 10 * 60 * 1000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) autoLive(); });
   document.addEventListener("pointerdown", () => silentToken(), { once: true });

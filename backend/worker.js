@@ -1,28 +1,21 @@
 /**
- * Creator Command Center — Cloudflare Worker (پیش‌نویس اجرایی، تست‌نشده روی حساب واقعی)
+ * Creator Command Center — Cloudflare Worker v2 (واسطهٔ توکن OAuth با تمدید دائمی)
  *
- * نقش: تنها جایی که رازها (client secret، refresh token، API key) نگه داشته می‌شوند.
- * فرانت‌اند هرگز توکن نمی‌بیند.
+ * نقش: refresh token گوگل و کلیدها فقط اینجا (رمزگذاری‌شده در D1) نگه داشته می‌شوند. مرورگر با APP_TOKEN
+ * هر بار یک access token یک‌ساعته می‌گیرد؛ بنابراین اتصال هیچ‌وقت منقضی نمی‌شود (تا وقتی گوگل refresh token را باطل نکند).
  *
  * مسیرها:
- *   GET  /auth/start                → ریدایرکت به Google OAuth (state امضاشده)
- *   GET  /auth/callback             → تبادل code، رمزگذاری refresh token، ذخیره در D1
- *   GET  /api/session               → آیا اتصال فعال است + scopeها
- *   GET  /api/me/channels           → کانال‌های مالک با Data API (channels.list mine=true)
- *   GET  /api/analytics?channel=&start=&end=&metrics=&dimensions=
- *   GET  /api/public/channel?handle=|id=
- *   GET  /api/public/videos?channelId=&max=
- *   POST /api/refresh               → به‌روزرسانی snapshotها و پاک‌سازی کش منقضی
- *   DELETE /api/data                → حذف کامل توکن‌ها و داده‌های ذخیره‌شده (درخواست کاربر)
- *
- * نکات سهمیه (بر پایهٔ مستند رسمی Quota Calculator، دسامبر ۲۰۲۶):
- *   - پیش‌فرض پروژه: ۱۰٬۰۰۰ واحد در روز برای بیشتر endpointها + سقف جداگانهٔ ۱۰۰ فراخوانی search.list
- *   - search.list گران است (۱۰۰ واحد) و سقف روزانهٔ جدا دارد → این Worker اصلاً از search استفاده نمی‌کند.
- *   - channels.list / playlistItems.list / videos.list ارزان‌اند؛ برای رقبا از مسیر uploads playlist استفاده می‌شود.
- *   - نتیجهٔ عمومی در D1 با expires_at ذخیره می‌شود و پس از انقضا حذف می‌گردد.
- *
- * هشدار صداقت: این فایل در محیط توسعه تست نشده و هیچ استقرار موفقی ادعا نمی‌شود.
- * همچنین YouTube Analytics API معیارهای impressions/CTR را ارائه نمی‌دهد؛ آن‌ها فقط در استودیو هستند.
+ *   GET  /health                    → وضعیت (بدون راز)
+ *   GET  /setup                     → صفحهٔ یک‌بارهٔ ورود Client ID/Secret و کلید YouTube (نیاز به APP_TOKEN)
+ *   POST /api/config                → ذخیرهٔ رمزگذاری‌شدهٔ همان مقادیر (هدر x-app-token)
+ *   GET  /auth/start?t=APP_TOKEN    → ریدایرکت به Google (access_type=offline)
+ *   GET  /auth/callback             → تبادل code و ذخیرهٔ refresh token رمزگذاری‌شده
+ *   GET  /api/session               → {configured, connected}
+ *   GET  /api/token                 → {token, exp} تازهٔ یک‌ساعته
+ *   GET  /api/yt/<channels|videos|playlistItems|search>?...  → پراکسی Data API با کلید سمت سرور
+ *   DELETE /api/data                → حذف همهٔ توکن‌ها و تنظیمات
+ * همهٔ مسیرهای /api/* نیاز به هدر x-app-token دارند.
+ * هشدار: اگر صفحهٔ رضایت OAuth در حالت Testing بماند، گوگل refresh token را بعد از ۷ روز باطل می‌کند؛ برنامه را In production کن.
  */
 
 const OAUTH = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -75,25 +68,6 @@ async function decrypt(secret, payload) {
   return new TextDecoder().decode(pt);
 }
 
-async function getAccessToken(env, userId) {
-  const row = await env.DB.prepare("SELECT refresh_enc, scopes FROM tokens WHERE user_id = ?").bind(userId).first();
-  if (!row) throw new Error("not_connected");
-  const refresh = await decrypt(env.TOKEN_KEY, row.refresh_enc);
-  const res = await fetch(TOKEN, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: env.GOOGLE_CLIENT_ID,
-      client_secret: env.GOOGLE_CLIENT_SECRET,
-      refresh_token: refresh,
-      grant_type: "refresh_token",
-    }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error("refresh_failed:" + (data.error || res.status));
-  return { access: data.access_token, expiresIn: data.expires_in, scopes: row.scopes };
-}
-
 async function google(url, access) {
   const res = await fetch(url, { headers: { authorization: "Bearer " + access } });
   const body = await res.json().catch(() => ({}));
@@ -120,67 +94,52 @@ async function analyticsQuery(env, access, params) {
   return google(ANALYTICS + "?" + q.toString(), access);
 }
 
-/* رقبای عمومی: بدون search.list، از uploads playlist */
-async function publicChannel(env, { id, handle }) {
-  const key = env.YT_API_KEY;
-  if (!key) throw new Error("missing_api_key");
-  const base = new URL(DATA + "/channels");
-  base.searchParams.set("part", "snippet,statistics,contentDetails");
-  base.searchParams.set("key", key);
-  if (id) base.searchParams.set("id", id);
-  else if (handle) base.searchParams.set("forHandle", handle);
-  else throw new Error("missing_param");
-  const ch = await google(base.toString());
-  const item = (ch.items || [])[0];
-  if (!item) return { found: false };
-  const uploads = item.contentDetails && item.contentDetails.relatedPlaylists && item.contentDetails.relatedPlaylists.uploads;
-  return {
-    found: true,
-    channelId: item.id,
-    title: item.snippet.title,
-    handle: item.snippet.customUrl || null,
-    publishedAt: item.snippet.publishedAt,
-    country: item.snippet.country || null,
-    stats: item.statistics,
-    uploadsPlaylist: uploads || null,
-    source: "youtube-data-api-v3",
-    fetchedAt: new Date().toISOString(),
-  };
-}
-
-async function publicVideos(env, { channelId, max = 20 }) {
-  const key = env.YT_API_KEY;
-  if (!key) throw new Error("missing_api_key");
-  const ch = await publicChannel(env, { id: channelId });
-  if (!ch.found || !ch.uploadsPlaylist) return { items: [] };
-  const pl = await google(`${DATA}/playlistItems?part=contentDetails&maxResults=${Math.min(50, max)}&playlistId=${ch.uploadsPlaylist}&key=${key}`);
-  const ids = (pl.items || []).map((i) => i.contentDetails.videoId).filter(Boolean).slice(0, 50);
-  if (!ids.length) return { items: [] };
-  const vids = await google(`${DATA}/videos?part=snippet,statistics,contentDetails&id=${ids.join(",")}&key=${key}`);
-  return {
-    items: (vids.items || []).map((v) => ({
-      id: v.id,
-      title: v.snippet.title,
-      publishedAt: v.snippet.publishedAt,
-      duration: v.contentDetails.duration,
-      views: Number(v.statistics.viewCount || 0),
-      likes: Number(v.statistics.likeCount || 0),
-      comments: Number(v.statistics.commentCount || 0),
-    })),
-    source: "youtube-data-api-v3",
-    fetchedAt: new Date().toISOString(),
-  };
-}
-
 function cors(env, req) {
   const origin = req.headers.get("origin") || "";
-  const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((x) => x.trim()).filter(Boolean);
   return {
     "access-control-allow-origin": allowed.includes(origin) ? origin : allowed[0] || "null",
     "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
-    "access-control-allow-headers": "content-type",
+    "access-control-allow-headers": "content-type,x-app-token",
     vary: "origin",
   };
+}
+
+const safeEq = (a, b) => { a = String(a || ""); b = String(b || ""); if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; };
+async function cfg(env, name) {
+  const row = await env.DB.prepare("SELECT v FROM config WHERE k = ?").bind(name).first();
+  return row ? decrypt(env.TOKEN_KEY, row.v) : null;
+}
+async function setCfg(env, name, value) {
+  await env.DB.prepare("INSERT INTO config (k, v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(name, await encrypt(env.TOKEN_KEY, value)).run();
+}
+const SETUP_HTML = `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>CCC Worker setup</title>
+<body style="font-family:sans-serif;max-width:560px;margin:30px auto;padding:0 14px" dir=rtl><h2>راه‌اندازی یک‌بارهٔ Worker</h2>
+<p>مقادیر فقط به Worker خودت ارسال و رمزگذاری‌شده ذخیره می‌شوند. خالی‌گذاشتن یک فیلد = بدون تغییر.</p>
+<form id=f><label>APP_TOKEN<br><input id=t type=password style="width:100%" required></label><br><br>
+<label>Google OAuth Client ID<br><input id=ci style="width:100%" dir=ltr></label><br><br>
+<label>Google OAuth Client Secret<br><input id=cs type=password style="width:100%" dir=ltr></label><br><br>
+<label>YouTube Data API key<br><input id=yk type=password style="width:100%" dir=ltr></label><br><br><button>ذخیره</button></form><p id=o></p>
+<script>f.onsubmit=async e=>{e.preventDefault();const b={};if(ci.value)b.GOOGLE_CLIENT_ID=ci.value.trim();if(cs.value)b.GOOGLE_CLIENT_SECRET=cs.value.trim();if(yk.value)b.YT_API_KEY=yk.value.trim();
+const r=await fetch('/api/config',{method:'POST',headers:{'content-type':'application/json','x-app-token':t.value.trim()},body:JSON.stringify(b)});o.textContent=r.ok?'ذخیره شد: '+Object.keys(b).join(', '):'خطا '+r.status;}</script>`;
+
+async function clientCreds(env) {
+  return { id: (await cfg(env, "GOOGLE_CLIENT_ID")) || env.GOOGLE_CLIENT_ID, secret: (await cfg(env, "GOOGLE_CLIENT_SECRET")) || env.GOOGLE_CLIENT_SECRET };
+}
+
+async function getAccessToken(env, userId) {
+  const row = await env.DB.prepare("SELECT refresh_enc, scopes FROM tokens WHERE user_id = ?").bind(userId).first();
+  if (!row) throw new Error("not_connected");
+  const refresh = await decrypt(env.TOKEN_KEY, row.refresh_enc);
+  const c = await clientCreds(env);
+  const res = await fetch(TOKEN, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: c.id, client_secret: c.secret, refresh_token: refresh, grant_type: "refresh_token" }),
+  });
+  const data = await res.json();
+  if (!res.ok) { const e = new Error("refresh_failed:" + (data.error || res.status)); e.status = data.error === "invalid_grant" ? 401 : 502; throw e; }
+  return { access: data.access_token, expiresIn: data.expires_in, scopes: row.scopes };
 }
 
 export default {
@@ -189,20 +148,19 @@ export default {
     const path = url.pathname.replace(/\/+$/, "") || "/";
     const h = cors(env, req);
     if (req.method === "OPTIONS") return new Response(null, { headers: h });
+    const owner = env.OWNER_ID || "owner";
+    const authed = () => safeEq(req.headers.get("x-app-token"), env.APP_TOKEN) && !!env.APP_TOKEN;
 
     try {
+      if (path === "/health") return json({ ok: true, service: "ccc-worker", version: 2 }, 200, h);
+      if (path === "/setup") return new Response(SETUP_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+
       if (path === "/auth/start") {
+        if (!safeEq(url.searchParams.get("t"), env.APP_TOKEN)) return json({ error: "forbidden" }, 403, h);
+        const c = await clientCreds(env);
+        if (!c.id) return json({ error: "client_not_configured", hint: "ابتدا /setup" }, 400, h);
         const state = await makeState(env.STATE_SECRET);
-        const p = new URLSearchParams({
-          client_id: env.GOOGLE_CLIENT_ID,
-          redirect_uri: env.REDIRECT_URI,
-          response_type: "code",
-          access_type: "offline",
-          include_granted_scopes: "true",
-          prompt: "consent",
-          scope: SCOPES_BASE.join(" "),
-          state,
-        });
+        const p = new URLSearchParams({ client_id: c.id, redirect_uri: env.REDIRECT_URI, response_type: "code", access_type: "offline", include_granted_scopes: "true", prompt: "consent", scope: SCOPES_BASE.join(" "), state });
         return Response.redirect(OAUTH + "?" + p.toString(), 302);
       }
 
@@ -210,87 +168,50 @@ export default {
         const code = url.searchParams.get("code");
         const state = url.searchParams.get("state");
         if (!code || !(await checkState(state, env.STATE_SECRET))) return json({ error: "bad_state" }, 400, h);
-        const res = await fetch(TOKEN, {
-          method: "POST",
-          headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            code,
-            client_id: env.GOOGLE_CLIENT_ID,
-            client_secret: env.GOOGLE_CLIENT_SECRET,
-            redirect_uri: env.REDIRECT_URI,
-            grant_type: "authorization_code",
-          }),
-        });
+        const c = await clientCreds(env);
+        const res = await fetch(TOKEN, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code, client_id: c.id, client_secret: c.secret, redirect_uri: env.REDIRECT_URI, grant_type: "authorization_code" }) });
         const tok = await res.json();
         if (!res.ok || !tok.refresh_token) return json({ error: "token_exchange_failed", detail: tok.error || null }, 400, h);
         const encRefresh = await encrypt(env.TOKEN_KEY, tok.refresh_token);
-        await env.DB.prepare(
-          "INSERT INTO tokens (user_id, refresh_enc, scopes, updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET refresh_enc=excluded.refresh_enc, scopes=excluded.scopes, updated_at=excluded.updated_at"
-        ).bind(env.OWNER_ID || "owner", encRefresh, tok.scope || SCOPES_BASE.join(" "), new Date().toISOString()).run();
+        await env.DB.prepare("INSERT INTO tokens (user_id, refresh_enc, scopes, updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET refresh_enc=excluded.refresh_enc, scopes=excluded.scopes, updated_at=excluded.updated_at")
+          .bind(owner, encRefresh, tok.scope || SCOPES_BASE.join(" "), new Date().toISOString()).run();
         return Response.redirect((env.APP_URL || "/") + "#settings", 302);
       }
 
-      if (path === "/api/session") {
-        const row = await env.DB.prepare("SELECT updated_at, scopes FROM tokens WHERE user_id = ?").bind(env.OWNER_ID || "owner").first();
-        return json({ connected: !!row, updatedAt: row ? row.updated_at : null, scopes: row ? row.scopes : null }, 200, h);
-      }
+      if (path.startsWith("/api/")) {
+        if (!authed()) return json({ error: "forbidden" }, 403, h);
 
-      if (path === "/api/me/channels") {
-        const { access } = await getAccessToken(env, env.OWNER_ID || "owner");
-        const data = await google(`${DATA}/channels?part=snippet,statistics,contentDetails&mine=true`, access);
-        return json({ items: data.items || [], source: "youtube-data-api-v3" }, 200, h);
-      }
-
-      if (path === "/api/analytics") {
-        const { access } = await getAccessToken(env, env.OWNER_ID || "owner");
-        const metrics = url.searchParams.get("metrics") || "views,estimatedMinutesWatched";
-        const allowed = /^[a-zA-Z,]+$/.test(metrics) ? metrics : "views";
-        const data = await analyticsQuery(env, access, {
-          channel: url.searchParams.get("channel") || "",
-          start: url.searchParams.get("start") || "2026-11-01",
-          end: url.searchParams.get("end") || new Date().toISOString().slice(0, 10),
-          metrics: allowed,
-          dimensions: url.searchParams.get("dimensions") || "day",
-          sort: url.searchParams.get("sort") || "day",
-          maxResults: url.searchParams.get("maxResults") || "",
-        });
-        return json(data, 200, h);
-      }
-
-      if (path === "/api/public/channel") {
-        const out = await publicChannel(env, { id: url.searchParams.get("id"), handle: url.searchParams.get("handle") });
-        if (out.found) {
-          await env.DB.prepare("INSERT OR REPLACE INTO public_cache (cache_key, payload, fetched_at, expires_at) VALUES (?,?,?,?)")
-            .bind("ch:" + out.channelId, JSON.stringify(out), new Date().toISOString(),
-              new Date(Date.now() + 7 * 864e5).toISOString()).run();
+        if (path === "/api/config" && req.method === "POST") {
+          const b = await req.json().catch(() => ({}));
+          const keys = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "YT_API_KEY"].filter((k) => typeof b[k] === "string" && b[k].length > 5);
+          for (const k of keys) await setCfg(env, k, b[k]);
+          return json({ ok: true, saved: keys }, 200, h);
         }
-        return json(out, 200, h);
+        if (path === "/api/session") {
+          const row = await env.DB.prepare("SELECT updated_at, scopes FROM tokens WHERE user_id = ?").bind(owner).first();
+          return json({ configured: { client: !!(await clientCreds(env)).id, ytKey: !!((await cfg(env, "YT_API_KEY")) || env.YT_API_KEY) }, connected: !!row, updatedAt: row ? row.updated_at : null, scopes: row ? row.scopes : null }, 200, h);
+        }
+        if (path === "/api/token") {
+          const t = await getAccessToken(env, owner);
+          return json({ token: t.access, exp: Date.now() + Math.max(60, (t.expiresIn || 3600) - 120) * 1000, scopes: t.scopes }, 200, h);
+        }
+        if (path.startsWith("/api/yt/")) {
+          const ep = path.slice(8);
+          if (!["channels", "videos", "playlistItems", "search"].includes(ep)) return json({ error: "endpoint_not_allowed" }, 400, h);
+          const key = (await cfg(env, "YT_API_KEY")) || env.YT_API_KEY;
+          if (!key) return json({ error: "missing_api_key" }, 400, h);
+          const q = new URLSearchParams(url.searchParams); q.set("key", key);
+          const r = await fetch(DATA + "/" + ep + "?" + q.toString());
+          return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...h } });
+        }
+        if (path === "/api/data" && req.method === "DELETE") {
+          await env.DB.batch([env.DB.prepare("DELETE FROM tokens WHERE user_id = ?").bind(owner), env.DB.prepare("DELETE FROM config"), env.DB.prepare("DELETE FROM public_cache"), env.DB.prepare("INSERT INTO audit (at, action) VALUES (?,?)").bind(new Date().toISOString(), "delete-all")]);
+          return json({ ok: true }, 200, h);
+        }
       }
-
-      if (path === "/api/public/videos") {
-        const out = await publicVideos(env, { channelId: url.searchParams.get("channelId"), max: Number(url.searchParams.get("max") || 20) });
-        return json(out, 200, h);
-      }
-
-      if (path === "/api/refresh" && req.method === "POST") {
-        const now = new Date().toISOString();
-        const del = await env.DB.prepare("DELETE FROM public_cache WHERE expires_at < ?").bind(now).run();
-        return json({ ok: true, purged: (del.meta && del.meta.changes) || 0, at: now }, 200, h);
-      }
-
-      if (path === "/api/data" && req.method === "DELETE") {
-        await env.DB.batch([
-          env.DB.prepare("DELETE FROM tokens WHERE user_id = ?").bind(env.OWNER_ID || "owner"),
-          env.DB.prepare("DELETE FROM snapshots WHERE user_id = ?").bind(env.OWNER_ID || "owner"),
-          env.DB.prepare("DELETE FROM public_cache"),
-          env.DB.prepare("INSERT INTO audit (at, action) VALUES (?,?)").bind(new Date().toISOString(), "delete-all"),
-        ]);
-        return json({ ok: true }, 200, h);
-      }
-
       return json({ error: "not_found" }, 404, h);
     } catch (e) {
-      const status = e.message === "not_connected" ? 401 : e.status === 403 ? 403 : 502;
+      const status = e.message === "not_connected" ? 401 : e.status === 401 ? 401 : e.status === 403 ? 403 : 502;
       return json({ error: e.message, detail: e.body ? e.body.error : null }, status, h);
     }
   },

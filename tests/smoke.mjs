@@ -139,4 +139,14 @@ tstate.trends.pianova = tr;
   ok((await CCC.ai.ask({ api: {} }, "x").catch((e) => e.code)) === "no_ai_key", "ai without key"); }
 // 10) پارس مخاطب OAuth
 ok(os.channels[0].audience && os.channels[0].audience.countries.length === 1 && os.channels[0].audience.traffic[0].k === "SHORTS", "audience parsed");
+// 11) Worker: پروکسی کلید سمت سرور و تمدید توکن
+{ const ws = CCC.data.initialState(); ws.api.workerUrl = "https://w.example"; ws.api.appToken = "TOK"; ws.api.dataApiKey = "";
+  ok(CCC.api.workerReady(ws) && CCC.api.hasData(ws), "worker ready => hasData");
+  const seen = []; const mf = async (u, o) => { seen.push({ u, h: o && o.headers }); if (/\/api\/token/.test(u)) return { ok: true, status: 200, json: async () => ({ token: "ya29.x", exp: 123 }) }; return { ok: true, status: 200, json: async () => ({ items: [{ id: "UC1234567890123456789012", snippet: { title: "T" }, statistics: { subscriberCount: "5", viewCount: "9", videoCount: "2" }, contentDetails: { relatedPlaylists: { uploads: "UU1" } } }] }) }; };
+  const r = await CCC.api.channelPublic("", { id: "UC1234567890123456789012" }, { state: ws, fetch: mf });
+  ok(r.subs === 5 && /^https:\/\/w\.example\/api\/yt\/channels\?/.test(seen[0].u) && seen[0].h["x-app-token"] === "TOK" && !/key=/.test(seen[0].u), "proxy uses worker, no key in URL");
+  const t = await CCC.api.workerToken(ws, { fetch: mf }); ok(t.token === "ya29.x" && t.exp === 123, "worker token renewal");
+  const e403 = await CCC.api.workerToken(ws, { fetch: async () => ({ ok: false, status: 403, json: async () => ({}) }) }).catch((e) => e.code); ok(e403 === "forbidden", "worker 403 mapped");
+  const e401 = await CCC.api.workerToken(ws, { fetch: async () => ({ ok: false, status: 401, json: async () => ({ error: "not_connected" }) }) }).catch((e) => e.code); ok(e401 === "not_connected", "worker 401 mapped");
+  const ns = CCC.data.initialState(); ns.api.appToken = ""; ok(!CCC.api.hasData(ns), "no key no worker => no data"); }
 console.log(`pass=${pass} fail=${fail}`); process.exit(fail ? 1 : 0);

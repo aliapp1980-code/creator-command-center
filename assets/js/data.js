@@ -293,7 +293,7 @@
       network,
       alertRules: ALERT_RULES,
       alertsSeen: [],
-      api: { dataApiKey: "", analyticsConnected: false, lastSync: null, quotaUsed: 0, quotaLimit: 10000 },
+      api: { dataApiKey: "", workerUrl: "https://ccc-api.ali-app-1980.workers.dev", analyticsConnected: false, lastSync: null, quotaUsed: 0, quotaLimit: 10000 },
       audit: [{ at: new Date().toISOString(), action: "init-demo-state" }],
     };
   }
@@ -308,7 +308,7 @@
     } catch (e) { return null; }
   }
   /* کلیدها و توکن‌ها در کلید جداگانه نگه داشته می‌شوند تا با «بازنشانی داده» یا ورود JSON پاک نشوند */
-  const SECRET_KEYS = ["dataApiKey", "clientId", "oauth", "aiKey", "aiModel"];
+  const SECRET_KEYS = ["dataApiKey", "clientId", "oauth", "aiKey", "aiModel", "appToken"];
   function getSecrets() {
     try { const st = persist(); const raw = st && st.getItem("ccc.secrets.v1"); return raw ? JSON.parse(raw) || {} : {}; } catch (e) { return {}; }
   }
@@ -323,7 +323,7 @@
   }
   function clearSecrets() { try { const st = persist(); if (st) st.removeItem("ccc.secrets.v1"); } catch (e) {} }
   function withSecrets(s) {
-    s.api = Object.assign({ dataApiKey: "", analyticsConnected: false, lastSync: null, quotaUsed: 0, quotaLimit: 10000 }, s.api || {});
+    s.api = Object.assign({ dataApiKey: "", workerUrl: "https://ccc-api.ali-app-1980.workers.dev", analyticsConnected: false, lastSync: null, quotaUsed: 0, quotaLimit: 10000 }, s.api || {});
     const sec = getSecrets();
     SECRET_KEYS.forEach((k) => { if (sec[k] !== undefined) s.api[k] = sec[k]; });
     s.profile = s.profile || {}; s.plans = s.plans || {}; s.trends = s.trends || {};

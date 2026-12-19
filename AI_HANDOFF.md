@@ -85,3 +85,11 @@
 - «`AI_HANDOFF.md` و `assets/js/plan.js` را بخوان؛ الگوریتم انتخاب ساعت را با تاریخچهٔ واقعی OAuth بهتر کن بدون شکستن تست‌ها.»
 - «یک Cloudflare Worker بنویس که OAuth code-flow با refresh-token را نگه دارد و endpoint فقط‌خواندنی `/api/session` بدهد؛ سازگار با `api.workerSession`.»
 - «تست smoke را برای سناریوی انقضای توکن و quota=۰ گسترش بده.»
+
+## 13. نسخهٔ ۰٫۵: Cloudflare Worker (واسطهٔ OAuth و تمدید دائمی)
+- Worker مستقر: `https://ccc-api.ali-app-1980.workers.dev` (اسکریپت `ccc-api`، D1 با نام `ccc`، cron روزانه). کد: `backend/worker.js`، شما: `backend/schema.sql`.
+- راز‌ها (APP_TOKEN، TOKEN_KEY، STATE_SECRET) فقط در Cloudflare و پیش مالک‌اند؛ هرگز در git/state نیستند. Client ID/Secret گوگل و کلید YouTube با AES-GCM در D1 جدول `config` ذخیره می‌شوند و از صفحهٔ `/setup` وارد می‌شوند.
+- مسیرها: `/health`، `/setup`، `/auth/start?t=APP_TOKEN`، `/auth/callback`، `/api/session`، `/api/token` (توکن تازهٔ یک‌ساعته)، `/api/yt/<channels|videos|playlistItems|search>`، `DELETE /api/data`. همهٔ `/api/*` هدر `x-app-token` می‌خواهند.
+- فرانت: `api.workerReady/hasData/workerFetch/workerToken`؛ اگر کلید مرورگر نباشد ولی Worker+APP_TOKEN باشد، `api.call` از پروکسی استفاده می‌کند؛ `workerRenew` در main.js هنگام باز شدن و هر ۴۵ دقیقه توکن می‌گیرد و `ownerSync` اجرا می‌کند.
+- تمدید دائمی فقط وقتی پایدار است که صفحهٔ رضایت OAuth روی In production باشد (در Testing توکن بعد از ۷ روز باطل می‌شود).
+- تست‌ها: ۱۱۸ تست smoke با Worker ساختگی؛ تست با کلید واقعی YouTube و ورود واقعی Google هنوز انجام نشده (نیازمند کلید/Client مالک).

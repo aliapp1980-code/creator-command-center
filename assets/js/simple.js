@@ -90,7 +90,7 @@
 
   function compView(state, ui) {
     const ch = pickCh(state, ui), list = realComps(state, ch).slice(0, 5), q = niceQuery(state, ch);
-    const noKey = !state.api.dataApiKey;
+    const noKey = !CCC.api.hasData(state);
     let h = '<h2 class="s-title">رقبا</h2>' + pills(state, ch) +
       '<div class="card"><h3>پیدا کردن کانال‌های هم‌نیچ</h3><p class="hint">با عبارت زیر در یوتیوب جست‌وجو می‌کنم، کانال‌های هم‌اندازه را می‌سنجم و ۵ تای برتر را (بازدید میانه نسبت به مشترک و فعال‌بودن) نگه می‌دارم. هزینه ≈ ۱۱۰ واحد از ۱۰٬۰۰۰ واحد سهمیهٔ روزانه.</p>' +
       '<div class="row" style="margin-top:8px;gap:8px"><input id="nicheQ" dir="ltr" style="flex:1;min-width:200px" value="' + esc(q) + '" data-change="set-niche" data-ch="' + ch.id + '" aria-label="عبارت جست‌وجوی نیچ"><button class="btn btn-gold" data-action="discover"' + (noKey ? " disabled" : "") + ">پیدا کن</button></div>" +
@@ -122,7 +122,7 @@
 
   /* ---------- ایدهٔ وایرال هم‌نیچ ---------- */
   function viralPanel(state, ch) {
-    const P = CCC.plan, tr = (state.trends || {})[ch.id], noKey = !state.api.dataApiKey, hasAi = !!state.api.aiKey;
+    const P = CCC.plan, tr = (state.trends || {})[ch.id], noKey = !CCC.api.hasData(state), hasAi = !!state.api.aiKey;
     let h = '<section class="card s-viral" style="margin-bottom:16px"><h3>پیشنهاد ترندترین و وایرال‌ترین (' + esc(ch.brand.split(" — ")[0]) + ')</h3>' +
       '<p class="hint">با زدن دکمه، ویدیوهای ۱۴ روز اخیر هم‌نیچ از یوتیوب خوانده می‌شود، براساس بازدید روزانه و نسبت به مشترکان کانال سازنده رتبه می‌گیرد و برای کانال تو شخصی‌سازی می‌شود. هزینه ≈ ۱۰۳ واحد سهمیه.</p>' +
       '<div class="row" style="gap:8px;margin-top:8px"><input id="viralQ" dir="ltr" style="flex:1;min-width:200px" value="' + esc(niceQuery(state, ch)) + '" aria-label="عبارت نیچ" data-change="set-niche" data-ch="' + ch.id + '">' +

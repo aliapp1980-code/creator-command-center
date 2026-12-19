@@ -34,3 +34,8 @@ CREATE TABLE IF NOT EXISTS audit (
 
 CREATE INDEX IF NOT EXISTS idx_snapshots_channel ON snapshots(channel_id, day);
 CREATE INDEX IF NOT EXISTS idx_public_expiry ON public_cache(expires_at);
+
+CREATE TABLE IF NOT EXISTS config (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL           -- AES-GCM با TOKEN_KEY
+);

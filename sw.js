@@ -1,5 +1,5 @@
 /* کش سادهٔ پوسته — فقط فایل‌های خود برنامه؛ هیچ درخواست API کش نمی‌شود */
-const CACHE = "ccc-shell-v4";
+const CACHE = "ccc-shell-v5";
 const SHELL = [
   "./", "./index.html", "./manifest.webmanifest", "./assets/app.css",
   "./assets/js/data.js", "./assets/js/engine.js", "./assets/js/api.js", "./assets/js/charts.js",

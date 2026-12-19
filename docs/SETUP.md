@@ -106,3 +106,10 @@ npx wrangler pages deploy . --project-name creator-command-center
 - مرورگر: تنظیمات → خروجی JSON (فایل را جایی نگه دار).
 - D1: `wrangler d1 export ccc --output=backup.sql --remote`
 - پاک‌کردن کامل: `DELETE /api/data` + پاک‌کردن `localStorage` از تنظیمات.
+
+## راه‌اندازی OAuth با Worker (یک بار)
+1. Google Cloud Console: YouTube Data API v3 و YouTube Analytics API را فعال کن.
+2. OAuth consent screen را روی In production بگذار (وگرنه توکن بعد از ۷ روز باطل می‌شود).
+3. Credentials → OAuth client ID → Web application؛ Authorized redirect URI: `https://ccc-api.ali-app-1980.workers.dev/auth/callback`.
+4. `https://ccc-api.ali-app-1980.workers.dev/setup` را باز کن (با APP_TOKEN) و Client ID، Client Secret و کلید YouTube را بچسبان.
+5. در برنامه، تنظیمات، گام ۳ب: APP_TOKEN را یک بار وارد کن، «اتصال Google با Worker» را بزن و رضایت بده.

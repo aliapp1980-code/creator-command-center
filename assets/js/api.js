@@ -28,14 +28,20 @@
     return err("unknown", "خطای نامشخص (" + status + "): " + msg, { status });
   }
 
+  const workerReady = (st) => !!(st && st.api && /^https:\/\//.test(st.api.workerUrl || "") && st.api.appToken);
+  const hasData = (st) => !!(st && st.api && (st.api.dataApiKey || workerReady(st)));
+
   async function call(key, path, params, opts) {
     opts = opts || {};
-    if (!key) throw err("no_key", "ابتدا کلید API را وارد کن.");
+    const viaWorker = !key && opts.state && workerReady(opts.state);
+    if (!key && !viaWorker) throw err("no_key", "ابتدا کلید API را وارد کن (یا Worker را وصل کن).");
     const f = opts.fetch || global.fetch;
-    const q = new URLSearchParams(Object.assign({}, params, { key }));
+    const q = new URLSearchParams(viaWorker ? params : Object.assign({}, params, { key }));
     let res;
     try {
-      res = await f(BASE + "/" + path + "?" + q.toString());
+      res = viaWorker
+        ? await f(opts.state.api.workerUrl.replace(/\/+$/, "") + "/api/yt/" + path + "?" + q.toString(), { headers: { "x-app-token": opts.state.api.appToken } })
+        : await f(BASE + "/" + path + "?" + q.toString());
     } catch (e) {
       throw err("network", "ارتباط برقرار نشد (اینترنت، فیلترشکن/DNS یا مسدودسازی مرورگر). جزئیات: " + (e && e.message), {});
     }
@@ -402,7 +408,24 @@
     if (!res.ok) throw err("worker_error", "خطای Worker (" + res.status + "): " + ((body && body.error) || ""));
     return body;
   }
+  async function workerFetch(state, path, opts) {
+    const f = (opts && opts.fetch) || global.fetch;
+    if (!workerReady(state)) throw err("no_worker", "آدرس Worker و APP_TOKEN را در تنظیمات وارد کن.");
+    let res;
+    try { res = await f(state.api.workerUrl.replace(/\/+$/, "") + path, { headers: { "x-app-token": state.api.appToken } }); }
+    catch (e) { throw err("network", "به Worker وصل نشد (آدرس، اینترنت یا CORS)."); }
+    let body = null; try { body = await res.json(); } catch (e) {}
+    if (res.status === 403) throw err("forbidden", "APP_TOKEN اشتباه است.");
+    if (res.status === 401) throw err("not_connected", "Google هنوز از طریق Worker وصل نشده است؛ «اتصال Google با Worker» را بزن." + (body && /invalid_grant|refresh_failed/.test(body.error || "") ? " (refresh token باطل شده؛ دوباره وصل کن.)" : ""));
+    if (!res.ok) throw err("worker_error", "خطای Worker (" + res.status + "): " + ((body && body.error) || ""));
+    return body || {};
+  }
+  /* توکن تازهٔ یک‌ساعته از Worker؛ تمدید دائمی بدون کلیک */
+  async function workerToken(state, opts) {
+    const t = await workerFetch(state, "/api/token", opts);
+    return { token: t.token, exp: t.exp };
+  }
   const workerSession = (base, opts) => workerGet(base, "/api/session", opts);
 
-  CCC.api = { trendingForNiche, refreshPending, discoverCompetitors, requestToken, ownerSync, median, classify, call, isoSec, testKey, channelPublic, recentVideos, syncChannel, parseCsv, importCsv, workerSession, workerGet, COST };
+  CCC.api = { workerReady, hasData, workerFetch, workerToken, trendingForNiche, refreshPending, discoverCompetitors, requestToken, ownerSync, median, classify, call, isoSec, testKey, channelPublic, recentVideos, syncChannel, parseCsv, importCsv, workerSession, workerGet, COST };
 })(typeof window !== "undefined" ? window : globalThis);
