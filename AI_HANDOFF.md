@@ -100,3 +100,9 @@
 - صفحات حقوقی: Worker جدا `ccc-legal` → `https://ccc-legal.ali-app-1980.workers.dev/privacy` و `/terms`.
 - تست واقعی انجام‌شده: `/api/session` connected=true؛ `/api/yt/channels` با کلید واقعی؛ Analytics برای PIANOVA از طریق Worker؛ دکمه‌های «آزمایش Worker» و «گرفتن توکن و آمار خصوصی» در برنامه.
 - محدودیت: OAuth فقط کانال‌های متعلق به حساب وارد‌شده را می‌دهد (PIANOVA). سه کانال دیگر اگر حساب/Brand جدا دارند باید جدا وصل شوند.
+
+## 15. نسخهٔ v6: رشد واقعی و افزودن کانال (۲۰ دسامبر ۲۰۲۶)
+- `assets/js/history.js` (CCC.hist): عکس روزانهٔ آمار عمومی در `state.history[channelId]` (فقط کانال‌های با داده API واقعی)، ادغام با تاریخچهٔ Worker و سری روزانهٔ Analytics (`ch.oauthSeries`، تا ۳۶۵ روز). بدون نقطهٔ ساختگی؛ نبود داده = null.
+- `assets/js/trend.js`: صفحهٔ «رشد واقعی» (مسیر `#trend` در هر دو تم) و کارت «افزودن کانال» (لینک، @handle یا UC…؛ `CCC.api.addChannel/removeChannel/parseChannelInput`). کانال‌های افزوده‌شده `userAdded:true` دارند و قابل حذفاند؛ کانال alibaghbani و چهار کانال اصلی حذف‌نشدنی‌اند.
+- Worker v3: `POST /api/watch {ids}`، `GET /api/history?ids=`، کرون روزانه جدول `daily_stats` را پر می‌کند (جدول `snapshots` قدیمی schema.sql دست‌نخورده است).
+- تست: `node tests/smoke.mjs` (۲۱۳ مورد).
