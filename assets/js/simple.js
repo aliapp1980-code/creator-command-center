@@ -76,7 +76,7 @@
       '<div class="card" style="margin-top:14px"><h3>بازدید ۱۲ ویدیوی اخیر (قدیمی به جدید)</h3><div style="margin-top:8px">' + (rec.length ? C.bars(rec.map((x) => x.views), rec.map((x) => x.publishedAt.slice(5)), { h: 180, unit: "بازدید" }) : '<div class="empty">ویدیویی با آمار نیست</div>') + "</div></div>" +
       '<div class="card" style="margin-top:14px"><h3>میانهٔ بازدید بر اساس روز انتشار</h3><div style="margin-top:8px">' + (v.length >= 5 ? C.bars(order.map((d) => (byD[d] ? med(byD[d]) : 0)), order.map((d) => WD[d].slice(0, 3)), { h: 150, unit: "بازدید", color: "#4F8FD9" }) + '<p class="hint">ستون خالی = ویدیویی در آن روز نیست. نمونه کوچک است.</p>' : '<div class="empty">حداقل ۵ ویدیو لازم است</div>') + "</div></div>" +
       '<h3 style="margin:22px 0 10px">۳ کار این هفته</h3><div class="grid g3">' + planCards(p.items, 3) + "</div>" +
-      '<p style="margin-top:12px"><a class="btn" href="#growth">همهٔ پیشنهادها</a></p>';
+      '<p style="margin-top:12px"><a class="btn" href="#growth">همهٔ پیشنهادها</a> <a class="btn" href="#trend">نمودار رشد واقعی</a></p><div style="margin-top:14px">' + CCC.trend.addCard(state) + "</div>";
     return h;
   }
 
@@ -189,6 +189,7 @@
 
   function render(state, route, ui) {
     window.__cccState = state;
+    if (route === "trend") return CCC.trend.view(state, ui);
     if (route === "viral") return viralView(state, ui);
     if (route === "monthly") return monthlyView(state, ui);
     if (route === "growth") return planView(state, ui);

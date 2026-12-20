@@ -142,6 +142,35 @@ async function getAccessToken(env, userId) {
   return { access: data.access_token, expiresIn: data.expires_in, scopes: row.scopes };
 }
 
+
+async function ensureHistory(env) {
+  await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS watch (channel_id TEXT PRIMARY KEY, added_at TEXT)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS daily_stats (channel_id TEXT, day TEXT, subs INTEGER, views INTEGER, videos INTEGER, PRIMARY KEY (channel_id, day))"),
+  ]);
+}
+/* عکس روزانهٔ آمار عمومی (۱ واحد سهمیه برای هر ۵۰ کانال) */
+async function snapshotAll(env, only) {
+  await ensureHistory(env);
+  const key = (await cfg(env, "YT_API_KEY")) || env.YT_API_KEY;
+  if (!key) return 0;
+  let ids = only || (await env.DB.prepare("SELECT channel_id FROM watch").all()).results.map((r) => r.channel_id);
+  const day = new Date().toISOString().slice(0, 10); let n = 0;
+  for (let i = 0; i < ids.length; i += 50) {
+    const r = await fetch(DATA + "/channels?part=statistics&id=" + ids.slice(i, i + 50).join(",") + "&key=" + key);
+    if (!r.ok) continue;
+    const j = await r.json();
+    for (const it of j.items || []) {
+      const st = it.statistics || {};
+      await env.DB.prepare("INSERT INTO daily_stats (channel_id, day, subs, views, videos) VALUES (?,?,?,?,?) ON CONFLICT(channel_id, day) DO UPDATE SET subs=excluded.subs, views=excluded.views, videos=excluded.videos")
+        .bind(it.id, day, st.hiddenSubscriberCount ? null : Number(st.subscriberCount || 0), Number(st.viewCount || 0), Number(st.videoCount || 0)).run();
+      n++;
+    }
+  }
+  return n;
+}
+const UC = /^UC[\w-]{22}$/;
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -152,7 +181,7 @@ export default {
     const authed = () => safeEq(req.headers.get("x-app-token"), env.APP_TOKEN) && !!env.APP_TOKEN;
 
     try {
-      if (path === "/health") return json({ ok: true, service: "ccc-worker", version: 2 }, 200, h);
+      if (path === "/health") return json({ ok: true, service: "ccc-worker", version: 3 }, 200, h);
       if (path === "/setup") return new Response(SETUP_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 
       if (path === "/auth/start") {
@@ -187,6 +216,24 @@ export default {
           for (const k of keys) await setCfg(env, k, b[k]);
           return json({ ok: true, saved: keys }, 200, h);
         }
+        if (path === "/api/watch" && req.method === "POST") {
+          const b = await req.json().catch(() => ({}));
+          const ids = (Array.isArray(b.ids) ? b.ids : []).filter((x) => UC.test(x)).slice(0, 30);
+          await ensureHistory(env);
+          for (const id of ids) await env.DB.prepare("INSERT OR IGNORE INTO watch (channel_id, added_at) VALUES (?,?)").bind(id, new Date().toISOString()).run();
+          const n = ids.length ? await snapshotAll(env, ids) : 0;
+          return json({ ok: true, watching: ids.length, daily_stats: n }, 200, h);
+        }
+        if (path === "/api/history") {
+          const ids = (url.searchParams.get("ids") || "").split(",").filter((x) => UC.test(x)).slice(0, 30);
+          await ensureHistory(env);
+          const out = {};
+          for (const id of ids) {
+            const rows = await env.DB.prepare("SELECT day, subs, views, videos FROM daily_stats WHERE channel_id = ? ORDER BY day DESC LIMIT 800").bind(id).all();
+            out[id] = rows.results.reverse().map((r) => ({ d: r.day, s: r.subs, v: r.views, n: r.videos }));
+          }
+          return json({ history: out }, 200, h);
+        }
         if (path === "/api/session") {
           const row = await env.DB.prepare("SELECT updated_at, scopes FROM tokens WHERE user_id = ?").bind(owner).first();
           return json({ configured: { client: !!(await clientCreds(env)).id, ytKey: !!((await cfg(env, "YT_API_KEY")) || env.YT_API_KEY) }, connected: !!row, updatedAt: row ? row.updated_at : null, scopes: row ? row.scopes : null }, 200, h);
@@ -205,7 +252,8 @@ export default {
           return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...h } });
         }
         if (path === "/api/data" && req.method === "DELETE") {
-          await env.DB.batch([env.DB.prepare("DELETE FROM tokens WHERE user_id = ?").bind(owner), env.DB.prepare("DELETE FROM config"), env.DB.prepare("DELETE FROM public_cache"), env.DB.prepare("INSERT INTO audit (at, action) VALUES (?,?)").bind(new Date().toISOString(), "delete-all")]);
+          await ensureHistory(env);
+          await env.DB.batch([env.DB.prepare("DELETE FROM daily_stats"), env.DB.prepare("DELETE FROM watch"), env.DB.prepare("DELETE FROM tokens WHERE user_id = ?").bind(owner), env.DB.prepare("DELETE FROM config"), env.DB.prepare("DELETE FROM public_cache"), env.DB.prepare("INSERT INTO audit (at, action) VALUES (?,?)").bind(new Date().toISOString(), "delete-all")]);
           return json({ ok: true }, 200, h);
         }
       }
@@ -218,5 +266,6 @@ export default {
 
   async scheduled(_event, env) {
     await env.DB.prepare("DELETE FROM public_cache WHERE expires_at < ?").bind(new Date().toISOString()).run();
+    try { await snapshotAll(env); } catch (e) {}
   },
 };

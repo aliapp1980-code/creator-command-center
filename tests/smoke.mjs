@@ -5,7 +5,7 @@ const win = { addEventListener() {}, Intl, console, URLSearchParams, setTimeout,
 const store = {}; win.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
 win.window = win; win.globalThis = win;
 const ctx = vm.createContext(win);
-for (const f of ["data", "engine", "api", "charts", "prompts", "ai", "plan", "ui", "simple"]) vm.runInContext(fs.readFileSync(path.join(root, "assets/js", f + ".js"), "utf8"), ctx, { filename: f });
+for (const f of ["data", "engine", "api", "charts", "history", "trend", "prompts", "ai", "plan", "ui", "simple"]) vm.runInContext(fs.readFileSync(path.join(root, "assets/js", f + ".js"), "utf8"), ctx, { filename: f });
 const CCC = win.CCC; let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } };
 const mk = (status, body) => async () => ({ ok: status < 400, status, json: async () => body });
@@ -149,4 +149,35 @@ ok(os.channels[0].audience && os.channels[0].audience.countries.length === 1 && 
   const e403 = await CCC.api.workerToken(ws, { fetch: async () => ({ ok: false, status: 403, json: async () => ({}) }) }).catch((e) => e.code); ok(e403 === "forbidden", "worker 403 mapped");
   const e401 = await CCC.api.workerToken(ws, { fetch: async () => ({ ok: false, status: 401, json: async () => ({ error: "not_connected" }) }) }).catch((e) => e.code); ok(e401 === "not_connected", "worker 401 mapped");
   const ns = CCC.data.initialState(); ns.api.appToken = ""; ok(!CCC.api.hasData(ns), "no key no worker => no data"); }
+// ---- افزودن کانال + تاریخچهٔ رشد واقعی ----
+{
+  const P = CCC.api.parseChannelInput;
+  ok(P("https://www.youtube.com/@Some.Name?si=x").handle === "@Some.Name", "parse @handle url");
+  ok(P("https://youtube.com/channel/UCOSuxVcSMIAqLlIFdSOU1Zw/videos").id === "UCOSuxVcSMIAqLlIFdSOU1Zw", "parse channel url");
+  ok(P("UCOSuxVcSMIAqLlIFdSOU1Zw").id === "UCOSuxVcSMIAqLlIFdSOU1Zw", "parse raw id");
+  ok(P("@abc").handle === "@abc" && P("abcdef").handle === "@abcdef", "parse handle forms");
+  ok(P("https://youtu.be/dQw4w9WgXcQ").video === true && P("") === null, "parse video/empty");
+  const as = CCC.data.initialState(); as.api.dataApiKey = "K";
+  const NEWID = "UC" + "b".repeat(22);
+  const mf = async (url) => { const u = new URL(url); const j = (b) => ({ ok: true, status: 200, json: async () => b });
+    if (u.pathname.endsWith("/channels")) return j({ items: [{ id: NEWID, snippet: { title: "New Ch", customUrl: "@newch" }, statistics: { subscriberCount: "321", viewCount: "9999", videoCount: "7" }, contentDetails: { relatedPlaylists: { uploads: "UUx" } } }] });
+    if (u.pathname.endsWith("/playlistItems")) return j({ items: [] });
+    return j({ items: [] }); };
+  const nc = await CCC.api.addChannel(as, "https://www.youtube.com/@newch", { fetch: mf });
+  ok(as.channels.length === 5 && nc.userAdded && nc.metrics.subs === 321 && nc.locked === false, "addChannel adds real channel");
+  ok(await CCC.api.addChannel(as, NEWID, { fetch: mf }).catch((e) => e.code) === "duplicate", "duplicate rejected");
+  ok(await CCC.api.addChannel(as, "https://youtu.be/dQw4w9WgXcQ", { fetch: mf }).catch((e) => e.code) === "bad_ref", "video link rejected");
+  ok(await CCC.api.addChannel(as, "@ghost", { fetch: async () => ({ ok: true, status: 200, json: async () => ({ items: [] }) }) }).catch((e) => e.code) === "not_found", "unknown handle");
+  ok(!CCC.api.removeChannel(as, "alibaghbani") && !CCC.api.removeChannel(as, "pianova"), "seed/locked channels not removable");
+  // history
+  ok(CCC.hist.snap(as) >= 1 && as.history[nc.id].length === 1, "snap records real channel only");
+  ok(!as.history.musicradio69 && !as.history.alibaghbani, "no snapshot for non-synced channels");
+  const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  CCC.hist.merge(as, { [NEWID]: [30, 20, 10, 0].map((n, i) => ({ d: day(n), s: 100 + i * 50, v: 1000 * (i + 1), n: 7 })) });
+  const stt = CCC.hist.stats(as, nc);
+  ok(stt.s.points === 4 && stt.d28 && stt.d28.value > 0 && stt.ms && stt.ms.target === 500, "stats from history " + JSON.stringify(stt.d28));
+  ok(CCC.hist.stats(as, as.channels[3]).d28 === null, "no data => null, not 0");
+  for (const th of ["simple", "pro"]) { as.profile.theme = th; for (const v of ["trend", "overview", "channels", "settings", "growth", "monthly", "viral", "competitors"]) for (const c of as.channels) { let h = ""; try { h = CCC.ui.render(as, v, Object.assign({}, ui, { sch: c.id, trendCh: c.id, ch: c.id, growthCh: c.id, ideaCh: c.id })); } catch (e) { ok(false, "render " + v + " " + th + " " + c.id + ": " + e.message); continue; } ok(!/undefined|NaN|\[object/.test(h) && h.length > 200, "view " + v + " " + th + " " + c.id); } }
+  ok(CCC.api.removeChannel(as, nc.id) && as.channels.length === 4 && !as.history[nc.id], "user channel removable");
+}
 console.log(`pass=${pass} fail=${fail}`); process.exit(fail ? 1 : 0);

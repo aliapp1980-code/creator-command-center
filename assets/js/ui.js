@@ -110,7 +110,7 @@
   /* ---------- کانال‌ها ---------- */
   function channelsView(state) {
     return pageHead("کانال‌های من", "هر کانال هویت، نیچ و برنامهٔ جدا دارد. آمار کانال‌ها با هم جمع نمی‌شود.", "") +
-      '<div class="stack">' + state.channels.map((ch) => {
+      CCC.trend.addCard(state) + '<div class="stack" style="margin-top:14px">' + state.channels.map((ch) => {
         const m = ch.metrics, g = E.growth(ch), mo = E.monetization(ch, state.profile);
         const goals = (ch.goals || []).map((gl) => {
           const f = E.forecast(ch, gl);
@@ -570,7 +570,7 @@
 
   function render(state, route, ui) {
     window.__cccState = state;
-    if ((state.profile.theme !== "pro" || route === "viral" || route === "monthly") && CCC.simple) { if (route === "viral" || route === "monthly") ui.sch = ui.sch || "pianova"; return CCC.simple.render(state, route, ui); }
+    if ((state.profile.theme !== "pro" || route === "viral" || route === "monthly" || route === "trend") && CCC.simple) { if (route === "viral" || route === "monthly" || route === "trend") ui.sch = ui.sch || "pianova"; return CCC.simple.render(state, route, ui); }
     switch (route) {
       case "channels": return channelsView(state, ui);
       case "analytics": return analytics(state, ui);

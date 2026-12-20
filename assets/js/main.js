@@ -19,8 +19,8 @@
 
   function route() {
     const r = (location.hash || "#overview").slice(1);
-    if (state.profile.theme !== "pro") return ["growth", "competitors", "settings", "viral", "monthly"].includes(r) ? r : "overview";
-    return ["overview", "channels", "analytics", "competitors", "content-lab", "growth", "monetization", "network", "calendar", "ai-studio", "reports", "settings", "viral", "monthly"].includes(r) ? r : "overview";
+    if (state.profile.theme !== "pro") return ["growth", "competitors", "settings", "viral", "monthly", "trend"].includes(r) ? r : "overview";
+    return ["overview", "channels", "analytics", "competitors", "content-lab", "growth", "monetization", "network", "calendar", "ai-studio", "reports", "settings", "viral", "monthly", "trend"].includes(r) ? r : "overview";
   }
   function paint() {
     const r = route();
@@ -87,6 +87,8 @@
           try { const r = await CCC.api.syncChannel(state, ch); out.push(ch.brand + ": " + (r.subs == null ? "مشترک پنهان" : r.subs) + " مشترک، " + r.videos + " ویدیو"); }
           catch (e) { out.push(ch.brand + ": ✗ " + e.message); if (e.code === "invalid_key" || e.code === "quota" || e.code === "no_key" || e.code === "api_disabled") break; }
         }
+        CCC.hist.snap(state);
+        try { const w = await CCC.hist.workerSync(state); if (w.merged) out.push("تاریخچهٔ Worker: " + w.merged + " نقطه"); CCC.hist.snap(state); } catch (e) {}
         setStatus(out.join(" | "));
         commit("همگام‌سازی تمام شد");
       } else if (kind === "discover") {
@@ -154,6 +156,11 @@
     else if (a === "set-metric") { ui.metric = v; paint(); }
     else if (a === "set-vtype") { ui.vtype = v; paint(); }
     else if (a === "set-compcat") { ui.compCat = v; paint(); }
+    else if (a === "set-trend-metric") { ui.trendMetric = v; paint(); }
+    else if (a === "remove-channel") {
+      const c = state.channels.find((x) => x.id === v);
+      if (c && confirm("کانال «" + c.brand + "» از فهرست حذف شود؟ (فقط از این برنامه؛ کانال یوتیوب دست نمی‌خورد)")) { if (CCC.api.removeChannel(state, v)) { if (ui.sch === v) ui.sch = "pianova"; if (ui.trendCh === v) ui.trendCh = "pianova"; commit("کانال حذف شد"); } else toast("این کانال قابل حذف نیست"); }
+    }
     else if (a === "open-settings") { go("settings"); }
     else if (a === "simple-ch") { ui.sch = v; paint(); }
     else if (a === "toggle-theme") { state.profile.theme = state.profile.theme === "pro" ? "simple" : "pro"; commit(state.profile.theme === "pro" ? "تم پیشرفته" : "تم ساده"); }
@@ -245,6 +252,7 @@
     const t = ev.target;
     if (t.dataset.change === "ch") { ui.ch = t.value; paint(); }
     else if (t.dataset.change === "ideaCh") { ui.ideaCh = t.value; paint(); }
+    else if (t.dataset.change === "trendCh") { ui.trendCh = t.value; paint(); }
     else if (t.dataset.change === "growthCh") { ui.growthCh = t.value; paint(); }
     else if (t.dataset.change === "set-country") { state.profile.country = t.value; commit("کشور ذخیره شد"); }
     else if (t.dataset.change === "set-capacity") { state.profile.capacityPerWeek = Math.max(0, Math.min(21, Number(t.value) || 0)); commit(); }
@@ -312,6 +320,18 @@
     if (!f.dataset.form) return;
     ev.preventDefault();
     const fd = new FormData(f);
+    if (f.dataset.form === "add-channel") {
+      if (busy) return;
+      const link = String(fd.get("link") || "").trim();
+      const st = document.getElementById("addStatus"); if (st) st.textContent = "در حال پیدا کردن کانال…";
+      busy = true;
+      CCC.api.addChannel(state, link).then((ch) => {
+        CCC.hist.snap(state); ui.trendCh = ch.id; ui.sch = ch.id;
+        busy = false; commit("کانال «" + ch.brand + "» اضافه شد");
+        CCC.hist.workerSync(state).then((w) => { if (w && w.merged) { CCC.hist.snap(state); D.save(state); paint(); } }).catch(() => {});
+      }).catch((e) => { busy = false; D.save(state); const s2 = document.getElementById("addStatus"); if (s2) s2.textContent = "✗ " + e.message; toast(e.message); });
+      return;
+    }
     if (f.dataset.form === "add-goal") {
       const ch = state.channels.find((c) => c.id === fd.get("channelId"));
       const target = Number(fd.get("target"));
@@ -341,6 +361,7 @@
   window.addEventListener("hashchange", paint);
   window.addEventListener("beforeunload", () => D.save(state));
 
+  CCC.hist.snap(state); D.save(state);
   paint();
 
   /* به‌روزرسانی خودکار: با باز شدن برنامه و هر ۱۰ دقیقه (فقط وقتی تب دیده می‌شود) */
@@ -358,7 +379,7 @@
     try {
       const t = await CCC.api.workerToken(state);
       state.api.oauth = { token: t.token, exp: t.exp }; D.setSecret("oauth", state.api.oauth);
-      await CCC.api.ownerSync(state, t.token); commit("آمار خصوصی با تمدید خودکار Worker تازه شد");
+      await CCC.api.ownerSync(state, t.token); CCC.hist.snap(state); commit("آمار خصوصی با تمدید خودکار Worker تازه شد");
     } catch (e) { if (e.code !== "not_connected") { state.api.lastStatus = e.message; D.save(state); } }
   }
   async function silentToken() {

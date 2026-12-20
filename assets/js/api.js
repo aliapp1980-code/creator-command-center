@@ -370,7 +370,7 @@
       if (r365.rows && r365.rows[0]) m.hours365 = +(r365.rows[0][0] / 60).toFixed(1);
     } catch (e) { /* ساعت ۳۶۵ روزه ناموفق: همان مقدار قبلی می‌ماند */ }
     try {
-      const rd = await rep(token, { startDate: ymd(end - 89 * 864e5), endDate: ymd(end), dimensions: "day", sort: "day", metrics: "views,estimatedMinutesWatched,subscribersGained,subscribersLost" }, opts);
+      const rd = await rep(token, { startDate: ymd(end - 364 * 864e5), endDate: ymd(end), dimensions: "day", sort: "day", metrics: "views,estimatedMinutesWatched,subscribersGained,subscribersLost" }, opts);
       const rows = rd.rows || [];
       if (rows.length) {
         const net = rows.map((r) => r[3] - r[4]);
@@ -378,6 +378,7 @@
         const subs = []; let acc = cur;
         for (let i = rows.length - 1; i >= 0; i--) { subs[i] = acc; acc -= net[i]; }
         ch.series = Object.assign({}, ch.series, { dates: rows.map((r) => r[0]), views: rows.map((r) => r[1]), hours: rows.map((r) => +(r[2] / 60).toFixed(2)), subs });
+        ch.oauthSeries = { dates: rows.map((r) => r[0]), subs, views: rows.map((r) => r[1]), hours: rows.map((r) => +(r[2] / 60).toFixed(2)), at: new Date().toISOString() };
       }
     } catch (e) {}
     try {
@@ -427,5 +428,61 @@
   }
   const workerSession = (base, opts) => workerGet(base, "/api/session", opts);
 
-  CCC.api = { workerReady, hasData, workerFetch, workerToken, trendingForNiche, refreshPending, discoverCompetitors, requestToken, ownerSync, median, classify, call, isoSec, testKey, channelPublic, recentVideos, syncChannel, parseCsv, importCsv, workerSession, workerGet, COST };
+
+  /* ---------- افزودن کانال با لینک / @handle / شناسهٔ UC ---------- */
+  function parseChannelInput(raw) {
+    let t = String(raw || "").trim();
+    if (!t) return null;
+    t = t.replace(/^<|>$/g, "");
+    let m = /(UC[\w-]{22})(?![\w-])/.exec(t);
+    if (m && (/youtube\.com\/channel\//i.test(t) || /^UC[\w-]{22}$/.test(t))) return { id: m[1] };
+    m = /youtube\.com\/(@[^\/?#\s]+)/i.exec(t);
+    if (m) { let h = m[1]; try { h = decodeURIComponent(h); } catch (e) {} return { handle: h }; }
+    m = /youtube\.com\/(?:c|user)\/([^\/?#\s]+)/i.exec(t);
+    if (m) return { handle: "@" + m[1] };
+    if (/^@[^\s\/]+$/.test(t)) return { handle: t };
+    if (/^[\w.\-]{3,40}$/.test(t)) return { handle: "@" + t };
+    if (/youtu\.?be|youtube\.com\/(watch|shorts)/i.test(t)) return { video: true };
+    return null;
+  }
+  const PALETTE = ["#4FA97A", "#9B7FD4", "#D9694F", "#4F8FD9", "#D4B24F", "#4FC0C0"];
+  async function addChannel(state, raw, opts) {
+    const ref = parseChannelInput(raw);
+    if (!ref) throw err("bad_ref", "لینک کانال، @handle یا شناسهٔ UC… را وارد کن.");
+    if (ref.video) throw err("bad_ref", "این لینک ویدیو است. لینک خود کانال (youtube.com/@نام) یا @handle را بگذار.");
+    const o = Object.assign({}, opts, { state });
+    const params = { part: "snippet,statistics,contentDetails" };
+    if (ref.id) params.id = ref.id; else params.forHandle = ref.handle;
+    const r = await call(state.api.dataApiKey, "channels", params, o);
+    const it = (r.items || [])[0];
+    if (!it) throw err("not_found", "کانالی با این لینک/شناسه پیدا نشد؛ املای handle را بررسی کن.");
+    const dup = state.channels.find((c) => c.channelId === it.id);
+    if (dup) throw err("duplicate", "این کانال از قبل در فهرست است: " + dup.brand);
+    const st = it.statistics || {};
+    const h = (it.snippet.customUrl || "");
+    const id = "u" + it.id.slice(2, 10).toLowerCase().replace(/[^a-z0-9]/g, "x");
+    const ch = {
+      id, brand: it.snippet.title, handle: h ? (h.startsWith("@") ? h : "@" + h) : "", url: "https://www.youtube.com/channel/" + it.id,
+      channelId: it.id, locked: false, userAdded: true, accent: PALETTE[state.channels.length % PALETTE.length],
+      niche: "", lang: "", goal: "رشد کانال", schedule: "", seo: "",
+      metrics: { subs: st.hiddenSubscriberCount ? null : (st.subscriberCount != null ? Number(st.subscriberCount) : null), totalViews: st.viewCount != null ? Number(st.viewCount) : null, videos: st.videoCount != null ? Number(st.videoCount) : null, views7: null, views28: null, hours365: null, shorts90: null, netSubs28: null, uploads90: null, ctr: null, impressions: null, avgViewPct: null, avgViewDuration: null, revenue: null },
+      series: { dates: [], subs: [], hours: [], shorts: [], views: [] },
+      videos: [], monetization: { twoStep: true, strikes: 0, copyright: 0, adsense: false, communityGuidelines: true },
+      reliability: { all: "mixed", public: "api", syncedAt: new Date().toISOString() }, connected: false, goals: [],
+    };
+    state.channels.push(ch);
+    state.audit.push({ at: new Date().toISOString(), action: "add-channel", channel: id });
+    try { await syncChannel(state, ch, opts); } catch (e) { if (e.code === "quota" || e.code === "invalid_key") throw e; }
+    return ch;
+  }
+  function removeChannel(state, id) {
+    const ch = state.channels.find((c) => c.id === id);
+    if (!ch || !ch.userAdded || ch.locked || id === "alibaghbani") return false;
+    state.channels = state.channels.filter((c) => c.id !== id);
+    if (state.history) delete state.history[id];
+    state.audit.push({ at: new Date().toISOString(), action: "remove-channel", channel: id });
+    return true;
+  }
+
+  CCC.api = { parseChannelInput, addChannel, removeChannel, workerReady, hasData, workerFetch, workerToken, trendingForNiche, refreshPending, discoverCompetitors, requestToken, ownerSync, median, classify, call, isoSec, testKey, channelPublic, recentVideos, syncChannel, parseCsv, importCsv, workerSession, workerGet, COST };
 })(typeof window !== "undefined" ? window : globalThis);
