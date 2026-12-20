@@ -93,3 +93,10 @@
 - فرانت: `api.workerReady/hasData/workerFetch/workerToken`؛ اگر کلید مرورگر نباشد ولی Worker+APP_TOKEN باشد، `api.call` از پروکسی استفاده می‌کند؛ `workerRenew` در main.js هنگام باز شدن و هر ۴۵ دقیقه توکن می‌گیرد و `ownerSync` اجرا می‌کند.
 - تمدید دائمی فقط وقتی پایدار است که صفحهٔ رضایت OAuth روی In production باشد (در Testing توکن بعد از ۷ روز باطل می‌شود).
 - تست‌ها: ۱۱۸ تست smoke با Worker ساختگی؛ تست با کلید واقعی YouTube و ورود واقعی Google هنوز انجام نشده (نیازمند کلید/Client مالک).
+
+## 14. وضعیت راه‌اندازی (۲۰ دسامبر ۲۰۲۶)
+- APP_TOKEN در Cloudflare چرخانده شد (مقدار فقط پیش مالک؛ در گیت نیست). Client ID/Secret/YouTube key در `/setup` ثبت شد.
+- Google Cloud پروژهٔ `ali-media-radar`: origin `https://tikyoutube.pplx.app`، redirect `https://ccc-api.ali-app-1980.workers.dev/auth/callback`، scopeهای `youtube.readonly` و `yt-analytics.readonly`، وضعیت In production (تأییدنشده؛ هشدار unverified عادی است).
+- صفحات حقوقی: Worker جدا `ccc-legal` → `https://ccc-legal.ali-app-1980.workers.dev/privacy` و `/terms`.
+- تست واقعی انجام‌شده: `/api/session` connected=true؛ `/api/yt/channels` با کلید واقعی؛ Analytics برای PIANOVA از طریق Worker؛ دکمه‌های «آزمایش Worker» و «گرفتن توکن و آمار خصوصی» در برنامه.
+- محدودیت: OAuth فقط کانال‌های متعلق به حساب وارد‌شده را می‌دهد (PIANOVA). سه کانال دیگر اگر حساب/Brand جدا دارند باید جدا وصل شوند.
